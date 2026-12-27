@@ -391,9 +391,60 @@ class LLMFallbackClient:
         raise AllProvidersExhaustedError(errors)
 
 
-if __name__ == "__main__":
+def run_interactive_chat() -> None:
+    """Inicia um chat interativo no terminal (ideal para Pydroid 3 e testes)."""
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
     client = LLMFallbackClient(strategy="priority", allow_anonymous=True)
-    print("Provedores ativos:", [p.name for p in client.active_providers()])
-    reply = client.chat([{"role": "user", "content": "Responda apenas 'OK' em português."}])
-    print(f"Respondido por {reply['provider']} ({reply['model']}): {reply['content']}")
+    active = [p.name for p in client.active_providers()]
+    print("Provedores ativos:", ", ".join(active) if active else "nenhum")
+    print("Digite sua pergunta e aperte Enter.")
+    print("Comandos: 'status' (ver limites/estado), 'limpar' (nova conversa), 'sair' (encerrar)\n")
+
+    history: list[dict[str, str]] = []
+    while True:
+        try:
+            user_text = input("Você: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nEncerrando chat.")
+            break
+
+        if not user_text:
+            continue
+
+        cmd = user_text.lower()
+        if cmd in ("sair", "exit", "quit"):
+            print("Encerrando chat.")
+            break
+        if cmd == "limpar":
+            history.clear()
+            print("Histórico limpo.\n")
+            continue
+        if cmd == "status":
+            for st in client.status():
+                if not st["configured"]:
+                    continue
+                limit = st["preventive_daily_limit"] or "sem teto local"
+                print(
+                    f"- {st['name']} ({st['model']}): "
+                    f"{st['requests_today']} reqs hoje (limite preventivo: {limit})"
+                    + (" [EM COOLDOWN]" if st["in_cooldown"] else "")
+                    + (" [DESATIVADO HOJE]" if st["disabled_today"] else "")
+                )
+            print()
+            continue
+
+        history.append({"role": "user", "content": user_text})
+        try:
+            reply = client.chat(history)
+        except AllProvidersExhaustedError as exc:
+            history.pop()
+            print(f"\n[Erro] {exc}\n")
+            continue
+
+        assistant_text = reply["content"]
+        history.append({"role": "assistant", "content": assistant_text})
+        print(f"\nIA [{reply['provider']} - {reply['model']}]: {assistant_text}\n")
+
+
+if __name__ == "__main__":
+    run_interactive_chat()
