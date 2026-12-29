@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.z.ai https://api.sambanova.ai https://api.cohere.ai https://proxy.gonkabroker.com https://api.groq.com https://generativelanguage.googleapis.com https://integrate.api.nvidia.com https://openrouter.ai https://api.kilo.ai https://oai.endpoints.kepler.ai.cloud.ovh.net https://api.llm7.io">
+<title>Chat LLM Fallback</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+         background: #111418; color: #eee; font: 16px/1.4 sans-serif; }
+  header { padding: 8px 10px; border-bottom: 1px solid #333; }
+  summary { cursor: pointer; padding: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #panel { max-height: 55vh; max-height: 55dvh; overflow-y: auto; padding-top: 8px; }
+  #chat { min-height: 0; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+  input, select, textarea, button { font: inherit; border-radius: 8px; border: 1px solid #444;
+         background: #1c2128; color: #eee; padding: 9px; min-width: 0; }
+  input, select, textarea { flex: 1; }
+  button { background: #2563eb; border-color: #2563eb; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #chat { flex: 1; overflow-y: auto; padding: 10px; }
+  .msg { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 14px; }
+  .user { color: #4ade80; }
+  .ai { color: #fde047; }
+  .info { color: #67e8f9; }
+  .error { color: #f87171; }
+  footer { padding: 10px; border-top: 1px solid #333; display: flex; gap: 8px; }
+  label { font-size: 14px; }
+  #lock { position: fixed; inset: 0; z-index: 1; background: #111418; padding: 24px;
+          display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  #lock input { flex: none; }
+  #lock[hidden], [hidden] { display: none; }
+  .small { background: #374151; border-color: #374151; }
+  header .row { flex-wrap: wrap; }
+  header .row button { white-space: nowrap; flex: 1 0 auto; }
+  #key + button { flex: 0 0 auto; }
+  #conv { flex: 1 0 100%; }
+  .file { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px;
+          border: 1px solid #444; border-radius: 10px; background: #1c2128; color: #eee; }
+  .file span { flex: 1; min-width: 0; }
+  #files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px; }
+  #files button { font-size: 14px; padding: 5px 9px; }
+  #attach { font-size: 22px; padding: 6px 14px; align-self: stretch; }
+</style>
+</head>
+<body>
+<form id="lock">
+  <strong id="lockTitle"></strong>
+  <input id="pass" type="password" placeholder="Senha" autocomplete="off">
+  <input id="pass2" type="password" placeholder="Repita a senha" autocomplete="off">
+  <button type="submit">Entrar</button>
+  <button type="button" id="noSave" class="small">Usar sem salvar</button>
+  <button type="button" id="wipe" class="small">Apagar o save</button>
+  <span id="lockMsg" class="error"></span>
+</form>
+<header>
+<details id="menu">
+  <summary id="menuTitle">☰ Menu</summary>
+  <div id="panel">
+  <div class="row">
+    <input id="key" type="password" placeholder="Cole sua chave API" autocomplete="off">
+    <button id="addKey">Adicionar</button>
+  </div>
+  <div class="row">
+    <select id="keyType" aria-label="Tipo de chave"></select>
+  </div>
+  <div class="row">
+    <select id="provider" aria-label="Provedor principal"></select>
+  </div>
+  <div class="row">
+    <select id="conv" aria-label="Conversa"></select>
+    <button id="newConv">Nova</button>
+    <button id="delConv" class="small">Apagar</button>
+    <button id="clear" class="small">Limpar</button>
+  </div>
+  <div class="row">
+    <button id="brainShow" class="small">Cérebro</button>
+    <button id="brainClear" class="small">Limpar cérebro</button>
+    <button id="forget" class="small">Esquecer chaves</button>
+    <button id="lockNow" class="small">Trancar</button>
+  </div>
+  <label><input id="anon" type="checkbox"> Usar provedores anônimos (não envie dados pessoais)</label>
+  </div>
+</details>
+</header>
+<main id="chat"></main>
+<div id="files"></div>
+<footer>
+  <button id="attach" class="small" type="button" aria-label="Anexar arquivo">+</button>
+  <input id="picker" type="file" multiple hidden accept="image/*,video/*,application/pdf,.txt,.md,.py,.html,.css,.js,.json,.csv">
+  <textarea id="text" rows="2" placeholder="Escreva sua pergunta"></textarea>
+  <button id="send">Enviar</button>
+</footer>
+
+<script>
+"use strict";
+const PROVIDERS = [
+  { id: "gemini", max: 16384, accepts: ["image", "video", "pdf"], name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite", prefixes: ["AIza", "AQ."] },
+  { id: "nvidia", max: 8192, accepts: [], name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3-ultra-550b-a55b", prefixes: ["nvapi-"] },
+  { id: "groq", max: 4096, accepts: [], name: "Groq", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", prefixes: ["gsk_"] },
+  { id: "openrouter", max: 8192, accepts: ["image"], name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "google/gemma-4-26b-a4b-it:free", prefixes: ["sk-or-"] },
+  { id: "zai", max: 8192, accepts: [], name: "Z.ai", url: "https://api.z.ai/api/paas/v4", model: "glm-4.7-flash" },
+  { id: "sambanova", max: 4096, accepts: [], name: "SambaNova", url: "https://api.sambanova.ai/v1", model: "gpt-oss-120b" },
+  { id: "cohere", max: 4096, accepts: [], name: "Cohere", url: "https://api.cohere.ai/compatibility/v1", model: "command-a-plus-05-2026" },
+  { id: "gonka", max: 8192, accepts: [], name: "Gonka Broker", url: "https://proxy.gonkabroker.com/v1", model: "MiniMaxAI/MiniMax-M2.7" },
+  { id: "kilo", max: 8192, accepts: [], name: "Kilo (anônimo)", url: "https://api.kilo.ai/api/gateway", model: "kilo-auto/free", anonymous: "anonymous" },
+  { id: "ovh", max: 4096, accepts: ["image"], name: "OVHcloud (anônimo)", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", model: "Qwen3.5-397B-A17B", anonymous: "" },
+  { id: "llm7", max: 4096, accepts: [], name: "LLM7 (anônimo)", url: "https://api.llm7.io/v1", model: "gpt-oss:20b", anonymous: "" }
+];
+const REASONS = {
+  400: "o provedor não aceitou o pedido (confira a chave).",
+  401: "a chave está errada ou expirou.",
+  402: "os créditos acabaram.",
+  403: "a chave não tem permissão.",
+  404: "o modelo ou endereço não existe mais.",
+  413: "a conversa ficou grande demais (toque em Limpar).",
+  429: "você atingiu o limite de uso.",
+  500: "falha interna no provedor.",
+  502: "o provedor está com problema de comunicação.",
+  503: "alta demanda, o modelo está sobrecarregado. Costuma ser temporário.",
+  504: "o provedor demorou demais para responder."
+};
+
+const $ = id => document.getElementById(id);
+const keys = {};
+let convs = new Map([["geral", []]]);
+let current = "geral";
+let brain = [];
+let progress = new Map();  // andamento de cada conversa
+let primary = "";
+
+// ---------- save cifrado (AES-GCM, chave derivada da senha) ----------
+const SAVE = "llmchat_save";
+let cryptoKey = null;
+let iterations = 600000;
+let salt = null;
+let saving = Promise.resolve();
+
+const b64 = bytes => {
+  const view = new Uint8Array(bytes);
+  let t = "";
+  for (let i = 0; i < view.length; i += 32768) t += String.fromCharCode(...view.subarray(i, i + 32768));
+  return btoa(t);
+};
+const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const readSave = () => { try { return localStorage.getItem(SAVE); } catch (e) { return null; } };
+
+async function deriveKey(password) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+function save() {
+  if (!cryptoKey) return;
+  const plain = JSON.stringify({ keys, convs: [...convs], current, brain, progress: [...progress], primary, anon: $("anon").checked });
+  saving = saving.then(async () => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, new TextEncoder().encode(plain));
+    localStorage.setItem(SAVE, JSON.stringify({ iterations, salt: b64(salt), iv: b64(iv), data: b64(data) }));
+  }).catch(() => show("Não consegui salvar neste navegador.", "error"));
+}
+
+async function unlock(event) {
+  event.preventDefault();
+  const password = $("pass").value;
+  const stored = readSave();
+  if (!stored && password.length < 12) { $("lockMsg").textContent = "Use 12 ou mais caracteres. Uma frase funciona bem."; return; }
+  if (!stored && password !== $("pass2").value) { $("lockMsg").textContent = "As senhas não são iguais."; return; }
+  $("lockMsg").textContent = "Aguarde...";
+  try {
+    if (stored) {
+      const box = JSON.parse(stored);
+      salt = unb64(box.salt);
+      iterations = box.iterations || 310000;
+      const key = await deriveKey(password);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, key, unb64(box.data));
+      const state = JSON.parse(new TextDecoder().decode(plain));
+      Object.assign(keys, state.keys);
+      convs = new Map(state.convs);
+      current = state.current;
+      brain = tidy(state.brain);
+      progress = new Map(state.progress || []);
+      primary = state.primary;
+      $("anon").checked = state.anon;
+      cryptoKey = key;
+    } else {
+      iterations = 600000;
+      salt = crypto.getRandomValues(new Uint8Array(16));
+      cryptoKey = await deriveKey(password);
+      save();
+    }
+  } catch (e) {
+    $("lockMsg").textContent = "Senha errada ou save danificado.";
+    return;
+  }
+  openChat();
+}
+
+function openChat() {
+  $("lock").hidden = true;
+  $("pass").value = $("pass2").value = "";
+  refreshProviders();
+  renderConversation();
+}
+
+function setupLock() {
+  if (!window.crypto?.subtle) {
+    openChat();
+    show("Este modo de abertura não permite salvar com senha.", "error");
+    return;
+  }
+  const exists = Boolean(readSave());
+  $("lockTitle").textContent = exists ? "Digite sua senha" : "Crie uma senha para salvar suas conversas";
+  $("pass2").hidden = exists;
+  $("wipe").hidden = !exists;
+  $("lockMsg").textContent = "";
+}
+
+// ---------- conversas, cérebro e códigos ----------
+function renderConversation() {
+  updateTitle();
+  $("conv").replaceChildren();
+  for (const name of convs.keys()) $("conv").add(new Option(name, name));
+  $("conv").value = current;
+  $("chat").replaceChildren();
+  fileNumber = 0;
+  const history = convs.get(current);
+  if (!history.length) show("Abra o ☰ Menu para colar uma chave ou ligar os anônimos.", "info");
+  for (const m of history) {
+    if (m.role === "user") show("Você: " + m.content.split("\n\nArquivo ")[0], "user");
+    else showReply("IA: ", m.content);
+  }
+}
+
+let fileNumber = 0;
+
+const GAME_POLICY = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' +
+  'script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:">';
+
+// a regra vai antes de qualquer script do arquivo
+function protectHtml(code) {
+  const doctype = code.match(/^\s*<!doctype[^>]*>/i);
+  const start = doctype ? doctype[0] : "<!DOCTYPE html>";
+  return start + "\n<meta charset=\"utf-8\">\n" + GAME_POLICY + "\n" + code.slice(doctype ? start.length : 0);
+}
+
+function showReply(label, content) {
+  const div = show("", "ai");
+  const types = { html: "html", python: "py", py: "py", javascript: "js", js: "js", css: "css" };
+  const blocks = /^[ \t]*```[ \t]*(html|python|py|javascript|js|css)\b[^\n]*\n([\s\S]*?)(^[ \t]*```[ \t]*$|(?![\s\S]))/gim;
+  let position = 0;
+  const addText = text => { if (text.trim()) div.append(text.trim()); };
+  div.append(label);
+  for (const match of content.matchAll(blocks)) {
+    const [whole, language, code, end] = match;
+    addText(content.slice(position, match.index));
+    position = match.index + whole.length;
+    const extension = types[language.toLowerCase()];
+    const name = "codigo_" + (++fileNumber) + "." + extension;
+    const blob = new Blob([extension === "html" ? protectHtml(code) : code], { type: extension === "html" ? "text/html" : "text/plain" });
+    const card = document.createElement("div");
+    card.className = "file";
+    const info = document.createElement("span");
+    info.textContent = "📄 " + name + " · " + Math.max(1, Math.round(blob.size / 1024)) + " KB" + (end ? "" : " (incompleto)");
+    const button = document.createElement("button");
+    button.textContent = "Baixar";
+    button.onclick = () => {
+      if (!confirm("Este código foi criado por uma IA. Baixe e abra só se confiar no que pediu. Continuar?")) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+    card.append(info, button);
+    div.append(card);
+  }
+  addText(content.slice(position));
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function systemPrompt() {
+  let content = "Responda em português. Outra IA pode ter respondido antes: continue de onde ela parou. " +
+    "Coloque códigos em blocos ``` com a linguagem; jogos HTML em um único arquivo, para celular. Ao atualizar um código, envie o arquivo completo. " +
+    "Só se surgir ou mudar algo realmente importante sobre o usuário ou seus projetos, termine com " +
+    "<memoria>a lista COMPLETA e atualizada, um item por linha, no máximo 8</memoria>. Ela substitui a anterior: " +
+    "junte itens parecidos, troque o que ficou antigo, mantenha o que continua valendo e nunca repita. " +
+    "Quando algo do projeto avançar ou for combinado, termine também com " +
+    "<estado>Feito: ...\nFalta: ...\nPróximo passo: ...</estado>. O estado substitui o anterior: " +
+    "repita o que continua valendo, seja breve e só marque como feito o que foi realmente entregue. " +
+    "Nunca anote senhas, chaves ou dados pessoais.";
+  if (brain.length) content += "\nAnotações compartilhadas:\n- " + brain.join("\n- ");
+  if (progress.has(current)) content += "\nAndamento deste projeto (continue daqui):\n" + progress.get(current);
+  return { role: "system", content };
+}
+
+const words = note => new Set(note.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{3,}/g) || []);
+
+// duas anotações dizem quase a mesma coisa?
+function similar(a, b) {
+  const x = words(a), y = words(b);
+  const common = [...x].filter(w => y.has(w)).length;
+  return common / Math.max(1, Math.min(x.size, y.size)) >= 0.75;
+}
+
+// remove repetições; a mais recente vence
+function tidy(notes) {
+  let result = [];
+  for (const note of notes) result = [...result.filter(old => !similar(old, note)), note];
+  return result.slice(-8);
+}
+
+function learn(text, allowed) {
+  const tag = /<memoria>([\s\S]*?)(?:<\/memoria>|$)/gi;
+  const notes = [...text.matchAll(tag)].flatMap(match => match[1].split("\n"))
+    .map(line => line.replace(/^\s*[-*•]\s*/, "").trim().replace(/\s+/g, " ").slice(0, 300))
+    .filter(note => note && !hasKey(note));
+  if (allowed && notes.length) {
+    // uma linha só costuma ser apenas a novidade: soma, sem perder o resto
+    const updated = tidy(notes.length === 1 ? [...brain, ...notes] : notes);
+    if (updated.join("\n") !== brain.join("\n")) {
+      brain = updated;
+      show("Cérebro atualizado:\n- " + brain.join("\n- "), "info");
+    }
+  }
+  const stateTag = /<estado>([\s\S]*?)(?:<\/estado>|$)/gi;
+  for (const [, raw] of text.matchAll(stateTag)) {
+    const state = raw.trim().slice(0, 1500);
+    if (allowed && state && !hasKey(state)) {
+      progress.set(current, state);
+      show("Andamento atualizado:\n" + state, "info");
+    }
+  }
+  return text.replace(tag, "").replace(stateTag, "").trim() || "Certo, anotado.";
+}
+
+function newConversation() {
+  const name = (prompt("Nome da conversa:") || "").trim();
+  if (!name) return;
+  if (!convs.has(name)) convs.set(name, []);
+  current = name;
+  renderConversation();
+  save();
+}
+
+function deleteConversation() {
+  if (!confirm("Apagar a conversa '" + current + "'?")) return;
+  convs.delete(current);
+  progress.delete(current);
+  if (!convs.size) convs.set("geral", []);
+  current = convs.keys().next().value;
+  renderConversation();
+  save();
+}
+
+// textContent: o texto da IA nunca é executado como página
+function show(text, type) {
+  const div = document.createElement("div");
+  div.className = "msg " + type;
+  div.textContent = text;
+  $("chat").appendChild(div);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return div;
+}
+
+function activeProviders() {
+  const list = PROVIDERS.filter(p => keys[p.id] || (p.anonymous !== undefined && $("anon").checked));
+  return list.sort((a, b) => (b.id === primary) - (a.id === primary));
+}
+
+// barra fechada mostra o provedor e a conversa em uso
+function updateTitle() {
+  const provider = PROVIDERS.find(p => p.id === primary);
+  $("menuTitle").textContent = "☰ Menu · " + (provider ? provider.name : "sem provedor") + " · " + current;
+}
+
+function refreshProviders() {
+  const list = activeProviders();
+  $("provider").replaceChildren();
+  if (!list.length) $("provider").add(new Option("Nenhum provedor ativo", ""));
+  list.forEach(p => $("provider").add(new Option(p.name, p.id)));
+  primary = list.length ? list[0].id : "";
+  $("provider").value = primary;
+  updateTitle();
+}
+
+function detect(text) {
+  if (text.length < 20 || /\s/.test(text)) return null;
+  return PROVIDERS.find(p => p.prefixes && p.prefixes.some(x => text.startsWith(x))) || null;
+}
+
+// chaves sem começo fixo: a pessoa escolhe o provedor na lista
+const hasKey = text => Object.values(keys).some(key => key && text.includes(key)) || text.split(/[\s"'`,;()=]+/).some(detect);
+
+function addKey() {
+  const value = $("key").value.trim();
+  const chosen = PROVIDERS.find(p => p.id === $("keyType").value);
+  const detected = detect(value);
+  if (chosen && detected && chosen !== detected) {
+    show("Essa chave parece ser de " + detected.name + ". Confira o provedor escolhido.", "error");
+    return;
+  }
+  const provider = detected || (value.length >= 20 && !/\s/.test(value) ? chosen : null);
+  if (!provider) {
+    show("Não reconheci a chave. Para Z.ai, SambaNova, Cohere ou Gonka, escolha o nome na lista.", "error");
+    return;
+  }
+  keys[provider.id] = value;
+  primary = provider.id;
+  $("key").value = "";
+  $("keyType").value = "";
+  refreshProviders();
+  show("Provedor trocado para: " + provider.name, "info");
+  $("menu").open = false;
+  save();
+}
+
+async function post(url, headers, body) {
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), 180000);
+  try {
+    let response;
+    try {
+      response = await fetch(url, { method: "POST", headers, signal: control.signal, body: JSON.stringify(body) });
+    } catch (e) {
+      throw new Error(control.signal.aborted ? "demorou demais para responder."
+        : "sem conexão ou bloqueado pelo navegador (CORS).");
+    }
+    if (!response.ok) {
+      throw new Error("erro " + response.status + ": " + (REASONS[response.status] || "erro não identificado."));
+    }
+    return await response.json().catch(() => null);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// media: anexos (imagem, vídeo, PDF) da última pergunta
+async function ask(provider, messages, media) {
+  const question = messages.findIndex(m => m.media);
+  let text, cut;
+  if (media.some(f => f.kind !== "image")) {
+    const contents = messages.filter(m => m.role !== "system").map(m => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }, ...(m.media ? media.map(f => ({ inline_data: { mime_type: f.mime, data: f.data } })) : [])]
+    }));
+    const data = await post("https://generativelanguage.googleapis.com/v1beta/models/" + provider.model + ":generateContent",
+      { "Content-Type": "application/json", "x-goog-api-key": keys[provider.id] },
+      { systemInstruction: { parts: [{ text: messages[0].content }] }, contents,
+        generationConfig: { maxOutputTokens: provider.max } });
+    const answer = data?.candidates?.[0];
+    text = (answer?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+    cut = answer?.finishReason === "MAX_TOKENS";
+  } else {
+    const headers = { "Content-Type": "application/json" };
+    const token = keys[provider.id] || provider.anonymous;
+    if (token) headers.Authorization = "Bearer " + token;
+    const body = messages.map((m, i) => ({
+      role: m.role,
+      content: media.length && i === question
+        ? [{ type: "text", text: m.content }, ...media.map(f => ({ type: "image_url", image_url: { url: "data:" + f.mime + ";base64," + f.data } }))]
+        : m.content
+    }));
+    const data = await post(provider.url + "/chat/completions", headers,
+      { model: provider.model, messages: body, max_tokens: provider.max });
+    text = data?.choices?.[0]?.message?.content;
+    cut = data?.choices?.[0]?.finish_reason === "length";
+  }
+  if (typeof text !== "string" || !text.trim()) throw new Error("resposta vazia.");
+  return { text, cut };
+}
+
+const openFence = text => (text.match(/^[ \t]*```/gm) || []).length % 2 === 1;
+
+// cola a continuação sem repetir o que já veio
+function join(before, after) {
+  if (openFence(before)) after = after.replace(/^\s*```[\w+-]*[ \t]*\n/, "");
+  for (let size = Math.min(400, before.length, after.length); size >= 25; size--) {
+    if (before.endsWith(after.slice(0, size))) return before + after.slice(size);
+  }
+  return before + after;
+}
+
+async function fullAnswer(provider, messages, media, status) {
+  let { text, cut } = await ask(provider, messages, media);
+  for (let part = 2; part <= 5 && (cut || openFence(text)); part++) {
+    status.textContent = "Resposta grande, buscando a parte " + part + "...";
+    try {
+      const next = await ask(provider, [...messages, { role: "assistant", content: text },
+        { role: "user", content: "Continue exatamente do caractere onde parou. Não repita nada, não explique e não abra um novo bloco de código." }], media);
+      text = join(text, next.text);
+      cut = next.cut;
+    } catch (e) {
+      show("[Não consegui a continuação: " + e.message + "]", "error");
+      break;
+    }
+  }
+  return text;
+}
+
+// ---------- anexos ----------
+const LIMITS = { image: 8, video: 14, pdf: 10, text: 0.1 };  // MB
+let pending = [];
+
+const kindOf = file => file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video"
+  : file.type === "application/pdf" ? "pdf" : /\.(txt|md|py|html|css|js|json|csv)$/i.test(file.name) ? "text" : null;
+
+async function shrinkImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+
+async function addFiles() {
+  for (const file of $("picker").files) {
+    const kind = kindOf(file);
+    if (!kind) { show(file.name + ": tipo de arquivo não aceito.", "error"); continue; }
+    const total = pending.reduce((sum, f) => sum + f.size, 0);
+    if (file.size > LIMITS[kind] * 1048576 || total + file.size > 14 * 1048576) {
+      show(file.name + ": grande demais. Máximo: imagem 8 MB, vídeo 14 MB, PDF 10 MB, texto 100 KB, 14 MB somados.", "error");
+      continue;
+    }
+    try {
+      const item = { name: file.name, kind, size: file.size, mime: file.type };
+      if (kind === "text") item.text = await file.text();
+      else if (kind === "image") { item.data = await shrinkImage(file); item.mime = "image/jpeg"; }
+      else item.data = b64(await file.arrayBuffer());
+      pending.push(item);
+    } catch (e) {
+      show(file.name + ": não consegui ler o arquivo.", "error");
+    }
+  }
+  $("picker").value = "";
+  renderFiles();
+}
+
+function renderFiles() {
+  $("files").replaceChildren(...pending.map(f => {
+    const button = document.createElement("button");
+    button.className = "small";
+    button.textContent = f.name + " ✕";
+    button.onclick = () => { pending = pending.filter(x => x !== f); renderFiles(); };
+    return button;
+  }));
+}
+
+async function send() {
+  const typed = $("text").value.trim();
+  if ((!typed && !pending.length) || $("send").disabled) return;
+  const media = pending.filter(f => f.kind !== "text");
+  let question = typed || "Analise o anexo.";
+  for (const f of pending) {
+    question += f.kind === "text" ? "\n\nArquivo " + f.name + ":\n" + f.text : "\n[anexo: " + f.name + "]";
+  }
+  if (hasKey(question)) {
+    show("Há uma chave no seu texto. Use o campo de chave no alto.", "error");
+    return;
+  }
+  let list = activeProviders();
+  if (!list.length) {
+    show("Adicione uma chave ou ligue os provedores anônimos.", "error");
+    return;
+  }
+  list = list.filter(p => media.every(f => p.accepts.includes(f.kind)) && (!pending.length || keys[p.id]));
+  if (!list.length) {
+    show("Nenhum provedor com chave lê esse anexo. Vídeo e PDF: Gemini. Imagem: Gemini ou OpenRouter. Anexos não vão para anônimos.", "error");
+    return;
+  }
+  const controls = ["send", "clear", "provider", "anon", "addKey", "conv", "newConv", "delConv", "brainClear", "attach", "forget", "lockNow", "keyType"].map($);
+  controls.forEach(c => c.disabled = true);
+  $("text").value = "";
+  show("Você: " + typed + pending.map(f => " 📎 " + f.name).join(""), "user");
+  const waiting = show("Pensando...", "info");
+  const messages = convs.get(current).concat({ role: "user", content: question });
+  let answered = false;
+  const request = media.length ? [...messages.slice(0, -1), { ...messages.at(-1), media: true }] : messages;
+  for (const provider of list) {
+    try {
+      // anônimos não recebem o conteúdo de arquivos anexados antes
+      const safe = provider.anonymous === undefined || keys[provider.id] ? request
+        : request.map(m => ({ ...m, content: m.content.split("\n\nArquivo ")[0] }));
+      const content = learn(await fullAnswer(provider, [systemPrompt(), ...safe], media, waiting), !pending.length);
+      showReply(provider.name + ": ", content);
+      convs.set(current, messages.concat({ role: "assistant", content }));
+      save();
+      pending = [];
+      renderFiles();
+      answered = true;
+      break;
+    } catch (e) {
+      show("[" + provider.name + " falhou: " + e.message + "]", "error");
+    }
+  }
+  waiting.remove();
+  if (!answered) $("text").value = typed;
+  controls.forEach(c => c.disabled = false);
+}
+
+$("keyType").add(new Option("Tipo de chave: detectar sozinho", ""));
+PROVIDERS.filter(p => p.anonymous === undefined).forEach(p => $("keyType").add(new Option(p.name, p.id)));
+$("addKey").onclick = addKey;
+$("text").onfocus = () => { $("menu").open = false; };
+$("brainShow").addEventListener("click", () => { $("menu").open = false; });
+$("attach").onclick = () => $("picker").click();
+$("picker").onchange = addFiles;
+$("send").onclick = send;
+$("anon").onchange = () => { refreshProviders(); save(); };
+$("provider").onchange = () => { primary = $("provider").value; updateTitle(); save(); };
+$("conv").onchange = () => { current = $("conv").value; renderConversation(); save(); };
+$("newConv").onclick = newConversation;
+$("delConv").onclick = deleteConversation;
+$("clear").onclick = () => {
+  if (!confirm("Esvaziar esta conversa?")) return;
+  convs.set(current, []);
+  progress.delete(current);
+  renderConversation();
+  save();
+};
+$("brainShow").onclick = () => show(
+  "Características (todas as conversas):\n" + (brain.length ? "- " + brain.join("\n- ") : "nada ainda") +
+  "\n\nAndamento de '" + current + "':\n" + (progress.get(current) || "nada ainda"), "info");
+$("brainClear").onclick = () => {
+  if (!confirm("Apagar as anotações e o andamento de todas as conversas?")) return;
+  brain = [];
+  progress.clear();
+  show("Cérebro limpo.", "info");
+  save();
+};
+$("lock").onsubmit = unlock;
+$("forget").onclick = () => {
+  if (!confirm("Apagar as chaves deste chat? As conversas ficam.")) return;
+  for (const id of Object.keys(keys)) delete keys[id];
+  refreshProviders();
+  save();
+  show("Chaves apagadas.", "info");
+};
+const lockChat = () => saving.then(() => location.reload());
+$("lockNow").onclick = lockChat;
+
+// tranca depois de 10 minutos sem uso
+let lastUse = Date.now();
+function checkIdle() {
+  if (cryptoKey && !$("send").disabled && Date.now() - lastUse > 600000) lockChat();
+}
+["pointerdown", "keydown"].forEach(type => document.addEventListener(type, () => { checkIdle(); lastUse = Date.now(); }, true));
+document.addEventListener("visibilitychange", checkIdle);
+setInterval(checkIdle, 30000);
+$("noSave").onclick = openChat;
+$("wipe").onclick = () => {
+  if (!confirm("Apagar para sempre as conversas e chaves salvas?")) return;
+  localStorage.removeItem(SAVE);
+  setupLock();
+};
+
+setupLock();
+</script>
+</body>
+</html>
