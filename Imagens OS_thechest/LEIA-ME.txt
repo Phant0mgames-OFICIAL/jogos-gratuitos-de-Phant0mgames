@@ -1,0 +1,2 @@
+Coloque aqui as imagens do jogo O S (THE CHEST).
+Mantenha os mesmos nomes dos arquivos (exemplo: croster.png).
