@@ -1,0 +1,67 @@
+# Robô que transforma o jogo em APK.
+# Para rodar: aba "Actions" > "Gerar APK" > "Run workflow".
+name: Gerar APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/build_apk.yml", "buildozer.spec"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar ferramentas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip autoconf automake libtool libltdl-dev pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev autopoint gettext
+          pip install buildozer==1.5.0 cython==0.29.36 setuptools
+
+      - name: Criar o APK
+        run: buildozer -v android debug
+
+      - name: Conferir se as imagens entraram no APK
+        run: |
+          APK=$(ls bin/*.apk | head -n 1)
+          mkdir conferir && unzip -q "$APK" assets/private.tar -d conferir
+          TOTAL=$(tar -tzf conferir/assets/private.tar | grep -ci '\.png$')
+          echo "Imagens dentro do APK: $TOTAL"
+          test "$TOTAL" -ge 84
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: bin/*.apk
+
+      # Cria um rascunho em "Releases": só o dono vê, até tocar em "Publish release".
+      - name: Guardar o APK em um rascunho de Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSAO="v$(sed -n 's/^version *= *//p' buildozer.spec | tr -d '\r ')"
+          RASCUNHO=$(gh release view "$VERSAO" --json isDraft --jq .isDraft 2>/dev/null || echo nao_existe)
+          if [ "$RASCUNHO" = "nao_existe" ]; then
+            gh release create "$VERSAO" bin/*.apk --draft --target "$GITHUB_SHA" \
+              --title "O S (THE CHEST) $VERSAO" --notes "Baixe o arquivo .apk em Assets."
+          elif [ "$RASCUNHO" = "true" ]; then
+            gh release upload "$VERSAO" bin/*.apk --clobber
+          else
+            echo "A versão $VERSAO já foi publicada; o APK novo está só em Artifacts."
+          fi
