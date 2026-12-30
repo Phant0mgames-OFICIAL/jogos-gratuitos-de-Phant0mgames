@@ -11,7 +11,7 @@ version = 7.1.1
 
 requirements = python3,pygame
 
-orientation = portrait
+orientation = landscape
 fullscreen = 1
 
 android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE

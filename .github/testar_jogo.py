@@ -1,25 +1,15 @@
-# Abre o jogo sem tela, com o tamanho de um celular, e roda alguns quadros.
-import os, sys, runpy, faulthandler
+# Abre o jogo sem tela, com o tamanho de um celular deitado, passa pelos menus,
+# entra numa sala com inimigos e confere se o raio das Balas Elétricas salta.
+import os, sys, base64, random, traceback, faulthandler
 faulthandler.enable()
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
 import pygame
 
+RW, RH = int(sys.argv[1]), int(sys.argv[2])
 class Info:
-    current_w, current_h = int(sys.argv[1]), int(sys.argv[2])
+    current_w, current_h = RW, RH
 pygame.display.Info = lambda: Info
-
-quadros = [0]
-flip_real = pygame.display.flip
-def flip():
-    flip_real()
-    ultimo = os.path.join(os.environ.get("ANDROID_PRIVATE", "."), "ultima_etapa.txt")
-    if os.path.exists(ultimo) and open(ultimo).read() == "pronto":
-        quadros[0] += 1
-    if quadros[0] > 60:
-        print("OK: o jogo carregou e rodou 60 quadros")
-        os._exit(0)
-pygame.display.flip = flip
 
 # Imita o APK em um celular que bloqueia comandos como o "fc-list"
 import subprocess
@@ -27,7 +17,91 @@ def bloqueado(*a, **k):
     raise PermissionError(13, "Permission denied")
 subprocess.Popen = bloqueado
 os.environ["ANDROID_ARGUMENT"] = os.getcwd()
+for velho in ("ultima_etapa.txt", "saves_os.json"):
+    if os.path.exists(velho): os.remove(velho)
 
+random.seed(7)
+codigo = open("main.py", encoding="utf-8").read().rstrip()
+assert codigo.endswith("\nmain()")
+jogo = {"__name__": "__main__", "__file__": os.path.abspath("main.py")}
 sys.path.insert(0, os.getcwd())
-runpy.run_path("main.py", run_name="__main__")
-sys.exit("O jogo fechou antes da hora")
+exec(compile(codigo[:-len("main()")], "main.py", "exec"), jogo)
+
+H = 720
+W = max(960, int(round(H * RW / RH)))
+TILE = max(26, min((W - 500) // 13, (H - 72) // 11))
+lateral = max(105, (W - 13 * TILE) // 4)
+estado = {"q": 0, "sala": None, "raio": None, "saltos": 0}
+
+gerar_original = jogo["gerar_andar"]
+def gerar_andar(num, tipo_especial=None):
+    salas, layouts, secreta = gerar_original(num, tipo_especial)
+    salas[(1, 0)] = "NORMAL"; layouts[(1, 0)] = "NORMAL"
+    return salas, layouts, None
+spawn_original = jogo["spawnar_inimigos_sala"]
+def spawnar(*a, **k):
+    lista = spawn_original(*a, **k)
+    lista += [dict(lista[0], x=lista[0]["x"] - d) for d in (1.0, 2.0)]
+    for ini in lista: ini["hp"] = ini["max_hp"] = 60.0
+    estado["sala"] = estado["q"]
+    return lista
+preparar_original = jogo["preparar_sala_v4"]
+def preparar(pos, tipo, w, h, dados, contagem):
+    contagem["eletrica"] = 3; contagem["terceiro_olho"] = 1
+    return preparar_original(pos, tipo, w, h, dados, contagem)
+raio_original = jogo["raio_em_cadeia"]
+def raio(*a, **k):
+    cadeia = raio_original(*a, **k)
+    if cadeia and estado["raio"] is None:
+        estado["raio"], estado["saltos"] = estado["q"], len(cadeia)
+    return cadeia
+jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
+
+def foto(nome):
+    if not os.environ.get("FOTOS"): return
+    arq = f"/tmp/{nome}.jpg"
+    pygame.image.save(pygame.transform.smoothscale(pygame.display.get_surface(), (800, 360)), arq)
+    print("FOTO", nome, base64.b64encode(open(arq, "rb").read()).decode())
+
+def clicar(x, y):
+    pos = (int(x * RW / W), int(y * RH / H))
+    pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
+
+def dedo(tipo, numero, x, y):
+    pygame.event.post(pygame.event.Event(tipo, finger_id=numero, x=x / W, y=y / H))
+
+cliques = {5: (W // 2, 392), 12: (W // 2, 168), 19: (W // 2, 300),
+           26: (W // 2 + 10 + (W // 2 - 35) // 2, 167), 33: (W // 2, 326)}
+fotos = {3: "titulo", 10: "saves", 24: "menu", 31: "personagem", 45: "jogo"}
+flip_real = pygame.display.flip
+def flip():
+    flip_real()
+    etapa = jogo["ARQUIVO_ETAPA"]
+    if not (os.path.exists(etapa) and open(etapa).read() == "pronto"): return
+    estado["q"] += 1
+    q = estado["q"]
+    if q in fotos: foto(fotos[q])
+    if q in cliques: clicar(*cliques[q])
+    if q == 50: dedo(pygame.FINGERDOWN, 1, lateral + 70, H - 140)
+    if estado["sala"] == q - 1:
+        dedo(pygame.FINGERUP, 1, lateral + 70, H - 140)
+        dedo(pygame.FINGERDOWN, 2, W - lateral + 70, H - 140)
+    if estado["raio"] == q - 3: foto("raio")
+    if estado["raio"] == q - 10: clicar(W - 169, 38)
+    if estado["raio"] == q - 20:
+        foto("inventario")
+        print(f"OK: tela {RW}x{RH}, raio saltou em {estado['saltos']} inimigos")
+        os._exit(0)
+    if q > 1500:
+        foto("falha")
+        print(f"ERRO: entrou na sala no quadro {estado['sala']}, raio no quadro {estado['raio']}")
+        os._exit(1)
+pygame.display.flip = flip
+
+try:
+    jogo["main"]()
+except BaseException:
+    traceback.print_exc()
+    os._exit(1)
+print("ERRO: o jogo fechou antes da hora")
+os._exit(1)

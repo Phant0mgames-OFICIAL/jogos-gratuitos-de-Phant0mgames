@@ -234,7 +234,7 @@ ITENS_CAT = [
     {"id": "soco", "rar": "raro", "cor": (235, 65, 65), "nome": ("Soco Retrátil", "Retractable Punch"), "enigma": ("Um gancho direto guardado na manga...", "A straight hook up your sleeve..."), "desc": ("+15% cadência | 11º tiro: 2x dano+empurrão", "+15% fire rate | 11th shot: 2x dmg+knock")},
     {"id": "halteres", "rar": "raro", "cor": (125, 135, 150), "nome": ("Halteres", "Dumbbells"), "enigma": ("Pesado como âncora, forte como maré...", "Heavy as anchor, strong as tide..."), "desc": ("+2 Dano, +2 Corações | Maior e mais lento", "+2 Dmg, +2 Hearts | Bigger & slower")},
     {"id": "veneno", "rar": "raro", "cor": (80, 235, 70), "nome": ("Bala Envenenada", "Poison Bullet"), "enigma": ("Uma gota verde basta para apodrecer...", "One green drop rots the flesh..."), "desc": ("Tiros verdes envenenam por 2s (escala dano)", "Green shots poison for 2s (scales dmg)")},
-    {"id": "eletrica", "rar": "raro", "cor": (90, 220, 255), "nome": ("Balas Elétricas", "Electric Bullets"), "enigma": ("A tempestade salta de alma em alma...", "The storm leaps from soul to soul..."), "desc": ("50% chance raio em cadeia (até 3 inimigos)", "50% chain lightning (up to 3 foes)")},
+    {"id": "eletrica", "rar": "raro", "cor": (90, 220, 255), "nome": ("Balas Elétricas", "Electric Bullets"), "enigma": ("A tempestade salta de alma em alma...", "The storm leaps from soul to soul..."), "desc": ("Raio 50% em 3 alvos. Acumula: até 100% e 5", "50% bolt, 3 foes. Stacks: up to 100% and 5")},
     {"id": "mosquete", "rar": "lendario", "cor": (180, 125, 65), "nome": ("Mosquete Triplo", "Triple Musket"), "enigma": ("Três canos valem mais que um...", "Three barrels are better than one..."), "desc": ("Dispara 3 tiros em leque", "Fires 3 shots in a spread")},
     {"id": "asas", "rar": "lendario", "cor": (240, 245, 255), "nome": ("Asas de Albatroz", "Albatross Wings"), "enigma": ("Os abismos já não te prendem...", "The abyss no longer binds you..."), "desc": ("Concede voo sobre buracos e +0.6 vel.", "Grants flight over pits & +0.6 spd")},
     {"id": "terceiro_olho", "rar": "lendario", "cor": (185, 95, 245), "nome": ("Terceiro Olho", "Third Eye"), "enigma": ("A mente guia o chumbo até a carne...", "The mind guides lead to the flesh..."), "desc": ("Tiros perseguem inimigos | -15% cadência", "Homing bullets | -15% fire rate")},
@@ -519,11 +519,17 @@ def carregar_banco_artes_v7(tile_size, W, H):
     tam_i = (int(tile_size * 1.35), int(tile_size * 1.35))
     tam_b = (int(tile_size * 2.9), int(tile_size * 2.9))
     tam_ic = (26, 26)
-    tam_cut = (W - 48, int((W - 48) * 0.56))
+    tam_cut = (min(W - 48, 580), int(min(W - 48, 580) * 0.56))
     banco = {"pers": {}, "culpa": {}, "ini": {}, "boss": {}, "itens": {}, "colares": {}, "objs": {}, "drops": {}, "cuts": {}, "rush_cuts": {}, "culpa_cuts": []}
 
     sp_corte_v = _carregar_corte_vanne((int(tile_size * 3.2), int(tile_size * 2.0)))
     if sp_corte_v: banco["objs"]["corte_vanne"] = sp_corte_v
+    img_raio = _carregar_img_limpa("raio.jpg", cortar_topo=False)
+    if img_raio:
+        area = img_raio.get_bounding_rect()
+        if area.width > 3 and area.height > 3: img_raio = img_raio.subsurface(area).copy()
+        if img_raio.get_height() > img_raio.get_width(): img_raio = pygame.transform.rotate(img_raio, 90)
+        banco["objs"]["raio"] = img_raio
     q_refil = _extrair_quadros_sheet(_carregar_img_limpa("refil.jpg"), 2, 1, (int(tile_size * 1.4), int(tile_size * 1.4)))
     if any(q_refil): banco["objs"]["refil"] = q_refil
 
@@ -1041,6 +1047,43 @@ def preparar_sala_v4(sala_pos, tipo, w_s, h_s, salas_dados, contagem):
     salas_dados[sala_pos] = d
     return d
 
+def atributos_raio(copias):
+    """Chance e número de alvos do raio: cada cópia das Balas Elétricas melhora os dois."""
+    if copias <= 0: return 0.0, 0
+    return min(1.0, 0.25 + 0.25 * copias), min(5, 2 + copias)
+
+def raio_em_cadeia(copias, origem, alvos, alcance):
+    """alvos = lista de (objeto, x, y). Devolve os alvos atingidos, na ordem dos saltos."""
+    chance, maximo = atributos_raio(copias)
+    if not alvos or random.random() >= chance: return []
+    restantes, cadeia = list(alvos), []
+    x, y = origem
+    while restantes and len(cadeia) < maximo:
+        i = min(range(len(restantes)), key=lambda k: math.hypot(restantes[k][1] - x, restantes[k][2] - y))
+        if math.hypot(restantes[i][1] - x, restantes[i][2] - y) > alcance: break
+        cadeia.append(restantes.pop(i))
+        x, y = cadeia[-1][1], cadeia[-1][2]
+    return cadeia
+
+def desenhar_raio(tela, pontos, imagem, grossura):
+    for (x1, y1), (x2, y2) in zip(pontos, pontos[1:]):
+        dist = math.hypot(x2 - x1, y2 - y1)
+        if dist < 2: continue
+        if imagem:
+            img = pygame.transform.scale(imagem, (int(dist), grossura))
+            img = pygame.transform.rotate(img, -math.degrees(math.atan2(y2 - y1, x2 - x1)))
+            tela.blit(img, img.get_rect(center=(int((x1 + x2) / 2), int((y1 + y2) / 2))))
+            continue
+        nx, ny = -(y2 - y1) / dist, (x2 - x1) / dist
+        passos = max(3, int(dist // 22))
+        linha = [(x1, y1)]
+        for k in range(1, passos):
+            desvio = random.uniform(-11, 11)
+            linha.append((x1 + (x2 - x1) * k / passos + nx * desvio, y1 + (y2 - y1) * k / passos + ny * desvio))
+        linha.append((x2, y2))
+        pygame.draw.lines(tela, (90, 220, 255), False, linha, 6)
+        pygame.draw.lines(tela, (245, 255, 255), False, linha, 2)
+
 def desenhar_hud_colar_v4(tela, ox, oy, sw, colar_eq, idioma, T, f_peq, banco_artes=None):
     ix = 0 if idioma == "PT" else 1
     lbl = f_peq.render(T["colar_lbl"], True, (235, 195, 65))
@@ -1083,7 +1126,12 @@ def desenhar_eid_v4(tela, W, H, itens_run_objs, idioma, T, f_txt, f_peq, banco_a
         if sp_it: tela.blit(sp_it, sp_it.get_rect(center=(box.left + 24, yc + 14)))
         else: pygame.draw.circle(tela, it["cor"], (box.left + 24, yc + 14), 9)
         tela.blit(f_peq.render(f"{it['nome'][ix]} (x{qtd})", True, (255, 240, 185)), (box.left + 44, yc))
-        tela.blit(f_peq.render(it["desc"][ix], True, (165, 220, 185)), (box.left + 44, yc + 18))
+        desc_it = it["desc"][ix]
+        if it["id"] == "eletrica":
+            ch_r, al_r = atributos_raio(qtd)
+            desc_it = (f"{int(ch_r * 100)}% de chance de raio em até {al_r} inimigos" if ix == 0
+                       else f"{int(ch_r * 100)}% chance of a bolt hitting up to {al_r} foes")
+        tela.blit(f_peq.render(desc_it, True, (165, 220, 185)), (box.left + 44, yc + 18))
         yc += 42
     return btn_fechar
 
@@ -1800,8 +1848,22 @@ def atualizar_boss_culpa(bc, p_cx, p_cy, w_s, h_s, TILE, st, tiros_in, inimigos,
 def main():
     pygame.init()
     info = pygame.display.Info()
-    W, H = (info.current_w, info.current_h) if info.current_w > 0 else (720, 1280)
-    tela = pygame.display.set_mode((W, H))
+    RW, RH = (info.current_w, info.current_h) if info.current_w > 0 else (1280, 720)
+    RW, RH = max(RW, RH), min(RW, RH)
+    pygame.display.set_mode((RW, RH))
+    # O jogo é desenhado numa tela deitada de 720 de altura e depois ampliado para o aparelho.
+    H = 720
+    W = max(960, int(round(H * RW / RH)))
+    tela = pygame.Surface((W, H)).convert()
+
+    def mostrar():
+        real = pygame.display.get_surface()
+        pygame.transform.scale(tela, real.get_size(), real)
+        pygame.display.flip()
+
+    def para_tela(pos):
+        larg, alt = pygame.display.get_surface().get_size()
+        return (int(pos[0] * W / larg), int(pos[1] * H / alt))
     pygame.display.set_caption("O S (THE CHEST) - v7.1 / 1.1")
     clock = pygame.time.Clock()
     avisar_fechamento_anterior()
@@ -1809,17 +1871,17 @@ def main():
     audio = SistemaAudio()
     etapa("fontes")
 
-    f_titulo = pygame.font.SysFont("arial", max(32, W // 14), bold=True)
-    f_sub = pygame.font.SysFont("arial", max(20, W // 24), bold=True)
-    f_txt = pygame.font.SysFont("arial", max(16, W // 30))
-    f_peq = pygame.font.SysFont("arial", max(14, W // 36))
-    TILE = max(26, min(W // 15, H // 23))
+    f_titulo = pygame.font.SysFont("arial", max(32, H // 14), bold=True)
+    f_sub = pygame.font.SysFont("arial", max(20, H // 24), bold=True)
+    f_txt = pygame.font.SysFont("arial", max(16, H // 30))
+    f_peq = pygame.font.SysFont("arial", max(14, H // 36))
+    TILE = max(26, min((W - 500) // 13, (H - 72) // 11))
     banco_artes = carregar_banco_artes_v7(TILE, W, H)
     sp_dir, sp_esq, sp_costas = carregar_sprite_croster_2x2(TILE)
     etapa("sprites dos inimigos")
     sprites_ini = gerar_sprites_inimigos(TILE)
     sprites_ini["snake_boss"] = sprites_ini["speok"]
-    sp_pixel_sel = criar_surface_pixel_croster(max(5, W // 105))
+    sp_pixel_sel = criar_surface_pixel_croster(max(5, H // 105))
 
     idioma = "PT"
     estado, slot_atual, save_atual, idx_pers, apagando, ticks = "TITULO", None, None, 0, False, 0
@@ -1870,6 +1932,7 @@ def main():
     px, py, vx_p, vy_p, lado, andando = 0.0, 0.0, 0.0, 0.0, "dir", False
 
     inimigos, tiros_player, tiros_inimigos, cocos_alvos, gosmas = [], [], [], [], []
+    raios = []
     dedos = {}
     finger_esq, finger_dir = None, None
     joy_esq_pos, joy_dir_pos = None, None
@@ -1956,7 +2019,7 @@ def main():
         t_sala = salas[at]
         w_s, h_s, paredes, portas, pedras, buracos, sem_parede_topo = criar_mapa_sala(t_sala, layouts[at], portais, andar)
         preparar_sala_v4(at, t_sala, w_s, h_s, salas_dados, st["contagem"])
-        tiros_player.clear(); tiros_inimigos.clear(); cocos_alvos.clear(); gosmas.clear(); st["foco_tipo"].clear()
+        raios.clear(); tiros_player.clear(); tiros_inimigos.clear(); cocos_alvos.clear(); gosmas.clear(); st["foco_tipo"].clear()
         st["ancora_puxao"] = None; st["ancora_mov_acum"] = 0.0; st["ancora_ang_ult"] = None
         bosses_ativos = []
         if at not in salas_limpas and t_sala == "NORMAL":
@@ -2087,12 +2150,27 @@ def main():
             causa_morte_id = origem_id; causa_morte_nome = origem_nome; game_over = True
             salvar_estado_run_completo(False)
 
+    def soltar_raio(x, y, atingido, dano):
+        copias = st["contagem"].get("eletrica", 0)
+        if copias <= 0: return
+        alvos = [(i, (i["x"] + 0.5) * TILE, (i["y"] + 0.5) * TILE) for i in inimigos
+                 if i is not atingido and i["hp"] > 0 and not i.get("aliado") and not (i["id"] == "jester" and i["estado"] == "caixao")]
+        alvos += [(b, b["x"] * TILE, (1.1 * TILE) if b["id"] in ("kraken_full", "kraken_t") else b["y"] * TILE)
+                  for b in bosses_ativos if b is not atingido and b["hp"] > 0 and not b.get("invul")]
+        cadeia = raio_em_cadeia(copias, (x, y), alvos, TILE * 6)
+        for alvo, _, _ in cadeia:
+            alvo["hp"] -= dano * 0.5
+        if cadeia:
+            raios.append({"pontos": [(x, y)] + [(cx, cy) for _, cx, cy in cadeia], "t": 14})
+
     while True:
         ticks += 1
         audio.atualizar_bgm()
         T = TEXTOS[idioma]
         tela.fill((12, 10, 16) if (andar >= 6 or rota_especial == "CULPA") else ((10, 18, 36) if rota_especial == "RUSH" else (18, 20, 26)))
-        eventos = pygame.event.get()
+        eventos = [pygame.event.Event(e.type, dict(e.dict, pos=para_tela(e.pos)))
+                   if e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION) else e
+                   for e in pygame.event.get()]
         for ev in eventos:
             if ev.type == pygame.QUIT: pygame.quit(); sys.exit()
             elif ev.type == pygame.FINGERDOWN: dedos[ev.finger_id] = (ev.x * W, ev.y * H)
@@ -2247,11 +2325,11 @@ def main():
             cor_st = (80, 225, 120) if desbl else (235, 80, 80)
             tela.blit(f_txt.render(f"Status: {st_txt}", True, cor_st), (35, 118))
             yi = 152
-            for lap in quebrar_texto(ap_p, f_txt, W - 70):
+            for lap in quebrar_texto(ap_p, f_txt, W - 300):
                 tela.blit(f_txt.render(lap, True, (220, 225, 235)), (35, yi)); yi += 24
             tela.blit(f_txt.render(ar_p, True, (220, 225, 235)), (35, yi + 4))
             tela.blit(f_txt.render(f"Vida/HP: {p['vida']}   Vel/Spd: {p['velocidade']} pixels", True, (245, 210, 70)), (35, yi + 34))
-            box = pygame.Rect(W // 2 - 95, yi + 70, 190, 175)
+            box = pygame.Rect(W - 240, 40, 190, 175)
             pygame.draw.rect(tela, (28, 32, 42), box, border_radius=12); pygame.draw.rect(tela, (110, 130, 160), box, 2, border_radius=12)
             off_i = int(math.sin(ticks * 0.12) * 4)
             p_art = banco_artes["pers"].get(p["nome"])
@@ -2270,7 +2348,7 @@ def main():
                     tela.blit(sp_sel, sp_sel.get_rect(center=(box.centerx, box.centery + off_i)))
             else:
                 blq = f_sub.render(T["bloqueado"], True, (180, 80, 80)); tela.blit(blq, blq.get_rect(center=box.center))
-            by = box.bottom + 25
+            by = max(yi + 80, 300)
             b_ant = pygame.Rect(35, by, 100, 52); b_ok = pygame.Rect(145, by, W - 290, 52); b_prx = pygame.Rect(W - 135, by, 100, 52)
             b_vol = pygame.Rect(W // 2 - 85, by + 65, 170, 46)
             b_modo = pygame.Rect(W // 2 - 155, by + 125, 310, 48)
@@ -2334,7 +2412,7 @@ def main():
             ta = f_titulo.render(f"ANDAR / FLOOR {andar}", True, (245, 200, 65))
             tela.blit(ta, ta.get_rect(center=(W // 2, H // 2)))
             pygame.draw.rect(tela, (245, 200, 65), (40, H // 2 + 60, W - 80, 4))
-            pygame.display.flip(); time.sleep(1.3); estado = "JOGO"
+            mostrar(); time.sleep(1.3); estado = "JOGO"
 
         elif estado == "JOGO":
             if cutscene_final_tipo:
@@ -2346,14 +2424,14 @@ def main():
                     if ev.type == pygame.MOUSEBUTTONDOWN and b_cont_f.collidepoint(ev.pos):
                         save_atual["andar"] = 1; salvar_estado_run_completo(False)
                         cutscene_final_tipo = None; estado = "HUB"
-                pygame.display.flip(); clock.tick(60); continue
+                mostrar(); clock.tick(60); continue
 
             if cutscene_boss_t > 0 and bosses_ativos:
                 cutscene_boss_t -= 1
                 desenhar_cutscene_boss(tela, W, H, bosses_ativos[0], save_atual["personagem"], banco_artes, sp_costas, idioma, f_titulo, f_sub)
                 for ev in eventos:
                     if ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.KEYDOWN): cutscene_boss_t = 0
-                pygame.display.flip(); clock.tick(60); continue
+                mostrar(); clock.tick(60); continue
 
             if not pausado and not game_over and not eid_aberto and rota_especial is None and modo_jogo == "HISTORIA":
                 if 1 <= andar <= 5: st["tempo_1_5"] += 1.0 / 60.0
@@ -2440,13 +2518,13 @@ def main():
             desenhar_botao(tela, btn_pausa, T["pausa"], f_peq, (75, 55, 40), (235, 185, 50))
 
             xs, ys = [p[0] for p in salas], [p[1] for p in salas]; mc = 18
-            mm_ox = W // 2 - ((max(xs) - min(xs) + 1) * mc) // 2
+            mm_ox = max(10, (W - 13 * TILE) // 4 - ((max(xs) - min(xs) + 1) * mc) // 2)
             for ym in range(min(ys), max(ys) + 1):
                 for xm in range(min(xs), max(xs) + 1):
                     pm = (xm, ym)
                     if pm not in salas: continue
                     if salas[pm] == "SECRETA" and pm not in vis: continue
-                    rc = pygame.Rect(mm_ox + (xm - min(xs)) * mc, 78 + (ym - min(ys)) * mc, mc - 3, mc - 3)
+                    rc = pygame.Rect(mm_ox + (xm - min(xs)) * mc, 84 + (ym - min(ys)) * mc, mc - 3, mc - 3)
                     if pm == at: pygame.draw.rect(tela, (70, 220, 110), rc, border_radius=4)
                     elif pm in vis:
                         tp = salas[pm]
@@ -2459,7 +2537,7 @@ def main():
             view_h = 11 * TILE
             shk_x = random.randint(-5, 5) if st["shake_t"] > 0 else 0
             shk_y = random.randint(-5, 5) if st["shake_t"] > 0 else 0
-            vx_box, vy_box = (W - view_w) // 2 + shk_x, 215 + shk_y
+            vx_box, vy_box = (W - view_w) // 2 + shk_x, H - view_h - 8 + shk_y
             sw, sh = w_s * TILE, h_s * TILE
             cam_x = max(0, min(sw - view_w, (px + TILE) - view_w // 2))
             cam_y = max(0, min(sh - view_h, (py + TILE) - view_h // 2))
@@ -2598,8 +2676,9 @@ def main():
                     cocos_alvos.remove(c)
             tela.set_clip(clip_ant)
 
-            pcy = vy_box + view_h + 122
-            j_esq_c = (115, pcy); j_dir_c = (W - 115, pcy); j_raio = 82
+            pcy = H - 140
+            lateral = max(105, (W - view_w) // 4)
+            j_esq_c = (lateral, pcy); j_dir_c = (W - lateral, pcy); j_raio = 82
             p_gx, p_gy = (px + TILE) / TILE, (py + TILE) / TILE
             alvo_perto = None
             if bau_final_ativo and bau_final_y >= h_s // 2 and math.hypot(p_gx - (w_s // 2 + 0.5), p_gy - (h_s // 2 + 0.5)) < 2.0:
@@ -2621,7 +2700,7 @@ def main():
                     if dl < d_min: d_min, alvo_perto = dl, lt
 
             ix_id = 0 if idioma == "PT" else 1
-            st_box = pygame.Rect(30, vy_box + view_h + 4, W - 60, 26)
+            st_box = pygame.Rect((W - view_w) // 2, 8, view_w, 26)
             pygame.draw.rect(tela, (24, 28, 38), st_box, border_radius=6); pygame.draw.rect(tela, (110, 130, 160), st_box, 1, border_radius=6)
             msg_st, cor_mst = T["status_item"], (130, 140, 160)
             if alvo_perto and alvo_perto["tipo"] in ("item", "colar"):
@@ -2633,7 +2712,7 @@ def main():
 
             aliados_vivos = [i for i in inimigos if i.get("aliado")]
             esp_bloq_kael = (st["tem_grimorio"] and len(aliados_vivos) > 0)
-            btn_esp = pygame.Rect(W // 2 - 74, pcy - 76, 148, 42)
+            btn_esp = pygame.Rect(j_dir_c[0] - 74, 270, 148, 42)
             esp_ok = st["carga_esp"] >= 100 and not esp_bloq_kael
             pygame.draw.rect(tela, (40, 125, 70) if esp_ok else (38, 42, 52), btn_esp, border_radius=8)
             pct_c = min(1.0, st["carga_esp"] / 100.0)
@@ -2642,13 +2721,13 @@ def main():
             pygame.draw.rect(tela, (95, 225, 135) if esp_ok else (110, 130, 160), btn_esp, 2, border_radius=8)
             es_l = f_txt.render(T["especial"], True, (255, 255, 255)); tela.blit(es_l, es_l.get_rect(center=btn_esp.center))
 
-            btn_e = pygame.Rect(W // 2 - 72, pcy - 18, 144, 48)
+            btn_e = pygame.Rect(j_dir_c[0] - 72, 325, 144, 48)
             if alvo_perto:
                 pr_l = alvo_perto.get("preco", 0)
                 if alvo_perto["tipo"] == "refil": txt_e = f"{T['reroll']} ({pr_l}G)"
                 else: txt_e = f"{T['comprar']} ({pr_l}G)" if pr_l > 0 else T["interagir"]
                 desenhar_botao(tela, btn_e, txt_e, f_peq, (40, 115, 70), (235, 185, 50))
-            br = pygame.Rect(W // 2 - 75, pcy + 42, 150, 44)
+            br = pygame.Rect(j_dir_c[0] - 75, 385, 150, 44)
             pode_descer = boss_ok and not sala_trancada and rota_especial is None and (modo_jogo == "SOBREVIVENCIA" or andar < 10)
             if pode_descer: desenhar_botao(tela, br, T["andar_mais"], f_peq, (40, 125, 70), (95, 225, 135))
 
@@ -2781,7 +2860,7 @@ def main():
 
                     if dedos:
                         for fid, pos_f in dedos.items():
-                            if btn_esp.collidepoint(pos_f) or btn_e.collidepoint(pos_f): continue
+                            if btn_esp.collidepoint(pos_f) or btn_e.collidepoint(pos_f) or (pode_descer and br.collidepoint(pos_f)): continue
                             if finger_esq is None and fid != finger_dir and pos_f[0] < W * 0.45 and math.hypot(pos_f[0] - j_esq_c[0], pos_f[1] - j_esq_c[1]) <= j_raio * 2.2:
                                 finger_esq = fid
                             elif finger_dir is None and fid != finger_esq and pos_f[0] > W * 0.55 and math.hypot(pos_f[0] - j_dir_c[0], pos_f[1] - j_dir_c[1]) <= j_raio * 2.2:
@@ -2795,8 +2874,8 @@ def main():
                             joy_dir_pos = (j_dir_c[0] + math.cos(ang) * dist_c, j_dir_c[1] + math.sin(ang) * dist_c)
                             if dist_c > 12: atirar_vec = (math.cos(ang), math.sin(ang))
                     else:
-                        mp, mpos = pygame.mouse.get_pressed(), pygame.mouse.get_pos()
-                        if mp[0] and not btn_esp.collidepoint(mpos) and not btn_e.collidepoint(mpos):
+                        mp, mpos = pygame.mouse.get_pressed(), para_tela(pygame.mouse.get_pos())
+                        if mp[0] and not btn_esp.collidepoint(mpos) and not btn_e.collidepoint(mpos) and not (pode_descer and br.collidepoint(mpos)):
                             de, dd = math.hypot(mpos[0] - j_esq_c[0], mpos[1] - j_esq_c[1]), math.hypot(mpos[0] - j_dir_c[0], mpos[1] - j_dir_c[1])
                             if mpos[0] < W * 0.45 and de <= j_raio * 2.2:
                                 ang = math.atan2(mpos[1] - j_esq_c[1], mpos[0] - j_esq_c[0]); dist_c = min(j_raio, de)
@@ -2938,11 +3017,14 @@ def main():
                             if st["colar"] and st["colar"]["id"] == "olho_abismo" and random.random() < 0.20:
                                 dano_v *= 2.0; st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
                             ganho_esp = 16.8 if (st["colar"] and st["colar"]["id"] == "bussola_comb") else 12.0
+                            soltou_v = False
                             for ini in inimigos:
                                 if ini.get("aliado") or (ini["id"] == "jester" and ini["estado"] == "caixao"): continue
                                 dx_v, dy_v = (ini["x"] + 0.5) * TILE - (px + TILE), (ini["y"] + 0.5) * TILE - (py + TILE)
                                 if math.hypot(dx_v, dy_v) <= alcance_v and abs((math.atan2(dy_v, dx_v) - ang_t + math.pi) % (2 * math.pi) - math.pi) <= 1.15:
                                     ini["hp"] -= dano_v; audio.tocar("acerto")
+                                    if not soltou_v:
+                                        soltou_v = True; soltar_raio((ini["x"] + 0.5) * TILE, (ini["y"] + 0.5) * TILE, ini, dano_v)
                                     st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
                                     if st["contagem"].get("veneno", 0) > 0: ini["veneno"] = 120
                                     if ini["id"] == "baiacu" and ini["hp"] > 0 and ini["inflado"] <= 0:
@@ -2954,6 +3036,8 @@ def main():
                                 if math.hypot(dx_v, dy_v) <= alcance_v + TILE * 0.9 and abs((math.atan2(dy_v, dx_v) - ang_t + math.pi) % (2 * math.pi) - math.pi) <= 1.25:
                                     mult_b = 1.5 if st["contagem"].get("bala_prata", 0) > 0 else 1.0
                                     b_a["hp"] -= dano_v * mult_b; audio.tocar("acerto")
+                                    if not soltou_v:
+                                        soltou_v = True; soltar_raio(b_a["x"] * TILE, by_hit, b_a, dano_v)
                                     st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
                             for ti in tiros_inimigos[:]:
                                 dx_t, dy_t = ti["x"] - (px + TILE), ti["y"] - (py + TILE)
@@ -3028,6 +3112,7 @@ def main():
                             mult_crit = 2.0 if (tem_olho and random.random() < 0.20) else 1.0
                             if mult_crit > 1.0: st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
                             b_a["hp"] -= tp["dano"] * mult_b * mult_crit; audio.tocar("acerto"); acertou_b = True
+                            if not tp.get("esp"): soltar_raio(tp["x"], tp["y"], b_a, tp["dano"])
                             if not tp.get("esp"): st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
                             if not tp.get("perfura") and tp in tiros_player: tiros_player.remove(tp)
                             break
@@ -3040,6 +3125,7 @@ def main():
                             mult_crit = 2.0 if (tem_olho and random.random() < 0.20) else 1.0
                             if mult_crit > 1.0: st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
                             ini["hp"] -= tp["dano"] * mult_crit; audio.tocar("acerto")
+                            if not tp.get("esp"): soltar_raio(tp["x"], tp["y"], ini, tp["dano"])
                             if ini["id"] == "baiacu" and ini["hp"] > 0 and ini["inflado"] <= 0:
                                 disparar_espinhos_baiacu(ini, TILE, tiros_inimigos, audio)
                             if not tp.get("esp"): st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
@@ -3159,6 +3245,12 @@ def main():
             for tp in tiros_player:
                 cor_tp = (95, 235, 135) if tp.get("esp") else ((80, 235, 70) if st["contagem"].get("veneno", 0) > 0 else (250, 225, 95))
                 pygame.draw.circle(tela, cor_tp, (int(ox + tp["x"]), int(oy + tp["y"])), int(tp.get("raio", 5)))
+
+            for r_el in raios[:]:
+                desenhar_raio(tela, [(ox + x_r, oy + y_r) for x_r, y_r in r_el["pontos"]], banco_artes["objs"].get("raio"), int(TILE * 0.8))
+                if not pausado and not game_over and not eid_aberto:
+                    r_el["t"] -= 1
+                    if r_el["t"] <= 0: raios.remove(r_el)
 
             def desenhar_corrente_entre(x1, y1, x2, y2):
                 dist_c = max(1.0, math.hypot(x2 - x1, y2 - y1))
@@ -3301,7 +3393,7 @@ def main():
                         elif b_hub.collidepoint(ev.pos):
                             salvar_estado_run_completo(True); pausado = False; estado = "HUB"
 
-        pygame.display.flip()
+        mostrar()
         if ticks_prontos == 0:
             etapa("pronto"); ticks_prontos = 1
         clock.tick(60)
