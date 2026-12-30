@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/testar_android.yml"]
+    paths: [".github/workflows/testar_android.yml", "receitas/**"]
 
 permissions:
   contents: read
@@ -30,8 +30,6 @@ jobs:
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev autopoint gettext
           pip install buildozer==1.5.0 cython==0.29.36 setuptools
       - name: Criar APK para o emulador
-        env:
-          VERSION_pygame: "2.1.3"
         run: |
           sed -i 's/^android.archs = .*/android.archs = x86_64/' buildozer.spec
           buildozer android debug
@@ -52,7 +50,9 @@ jobs:
             adb exec-out screencap -p > tela.png
             adb logcat -d > logcat.txt
             echo ===== REGISTRO DO JOGO =====
-            grep -E " python |SDL|AndroidRuntime|FATAL|libc |DEBUG|linker|osthechest" logcat.txt | tail -250
+            grep -E " python |AndroidRuntime|FATAL|libc |DEBUG   :" logcat.txt | grep -v "extracting " | tail -100
+            adb shell pidof com.phant0mgames.osthechest
+            if grep -E "Traceback|Python for android ended|Fatal signal" logcat.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

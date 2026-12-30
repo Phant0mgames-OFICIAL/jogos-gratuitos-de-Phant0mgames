@@ -46,8 +46,6 @@ jobs:
 
       - name: Criar o APK
         env:
-          # pygame 2.1.0 (o padrão) não compila no Python 3.11
-          VERSION_pygame: "2.1.3"
           # Assinatura fixa: fica nos "Secrets" do repositório, nunca nos arquivos
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_SENHA: ${{ secrets.KEYSTORE_SENHA }}
@@ -71,6 +69,20 @@ jobs:
           TOTAL=$(tar -tzf conferir/assets/private.tar | grep -ci '\.png$')
           echo "Imagens dentro do APK: $TOTAL"
           test "$TOTAL" -ge 84
+
+      - name: Conferir se o pygame foi montado inteiro
+        run: |
+          APK=$(ls bin/*.apk | head -n 1)
+          for ARQ in arm64-v8a armeabi-v7a; do
+            mkdir -p "so/$ARQ"
+            unzip -p "$APK" "lib/$ARQ/libpybundle.so" | tar -xz -C "so/$ARQ"
+            SO=$(find "so/$ARQ" -name 'surface*.so' | head -n 1)
+            test -n "$SO"
+            if nm -D --undefined-only "$SO" | grep -i alphablit; then
+              echo "::error::pygame incompleto em $ARQ"; exit 1
+            fi
+            echo "pygame completo em $ARQ"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
