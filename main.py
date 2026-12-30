@@ -76,6 +76,9 @@ def _ao_dar_erro(tipo, valor, rastro):
 sys.excepthook = _ao_dar_erro
 
 def encontrar_pasta_imagens():
+    # No APK as imagens vêm dentro do app: nunca procurar na memória do celular
+    if "ANDROID_ARGUMENT" in os.environ:
+        return os.path.join(BASE_DIR, "Imagens OS_thechest")
     cands = [
         os.path.join(BASE_DIR, "Imagens OS_thechest"),
         os.path.join(BASE_DIR, "OS_the_chest_versões.py", "Imagens OS_thechest"),
@@ -373,6 +376,9 @@ def _carregar_img_limpa(nome_arq, cortar_topo=True):
             os.path.join("/storage/emulated/0/Download/OS_the_chest_versões.py/Imagens OS_thechest", n),
             os.path.join("/storage/emulated/0/Download/Imagens OS_thechest", n)
         ])
+    if "ANDROID_ARGUMENT" in os.environ:
+        # o Android não deixa o app abrir arquivos da pasta Download
+        caminhos = [c for c in caminhos if c.startswith(BASE_DIR)]
     arq = next((c for c in caminhos if os.path.exists(c)), None)
     if not arq: return None
     raw = pygame.image.load(arq).convert_alpha()

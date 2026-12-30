@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/testar_android.yml", "receitas/**"]
+    paths: [".github/workflows/testar_android.yml", "receitas/**", "main.py"]
 
 permissions:
   contents: read
@@ -52,6 +52,8 @@ jobs:
             echo ===== REGISTRO DO JOGO =====
             grep -E " python |AndroidRuntime|FATAL|libc |DEBUG   :" logcat.txt | grep -v "extracting " | tail -100
             adb shell pidof com.phant0mgames.osthechest
+            adb shell run-as com.phant0mgames.osthechest cat files/ultima_etapa.txt | tee etapa.txt; echo
+            grep -x pronto etapa.txt
             if grep -E "Traceback|Python for android ended|Fatal signal" logcat.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
