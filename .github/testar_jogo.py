@@ -42,12 +42,17 @@ spawn_original = jogo["spawnar_inimigos_sala"]
 def spawnar(*a, **k):
     lista = spawn_original(*a, **k)
     lista += [dict(lista[0], x=lista[0]["x"] - d) for d in (1.0, 2.0)]
+    if os.environ.get("TODOS"):  # um inimigo encostado na porta, para os sabres ativarem
+        lista.append(dict(lista[0], x=1.2, y=a[3] // 2 - 0.5))
     for ini in lista: ini["hp"] = ini["max_hp"] = 60.0
     estado["sala"] = estado["q"]
     return lista
 preparar_original = jogo["preparar_sala_v4"]
 def preparar(pos, tipo, w, h, dados, contagem):
     contagem["eletrica"] = 3; contagem["terceiro_olho"] = 1
+    if os.environ.get("TODOS"):
+        for it in jogo["ITENS_CAT"]:
+            if it["id"] != "livro_kael": contagem[it["id"]] = 3
     return preparar_original(pos, tipo, w, h, dados, contagem)
 raio_original = jogo["raio_em_cadeia"]
 def raio(*a, **k):
@@ -56,6 +61,10 @@ def raio(*a, **k):
         estado["raio"], estado["saltos"] = estado["q"], len(cadeia)
     return cadeia
 jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
+
+folha = pygame.Surface((100, 80), pygame.SRCALPHA)
+folha.fill((255, 255, 255, 255), (10, 10, 60, 8)); folha.fill((255, 255, 255, 255), (20, 55, 70, 8))
+assert [f.get_size() for f in jogo["separar_frames_raio"](folha)] == [(60, 8), (70, 8)]
 
 def foto(nome):
     if not os.environ.get("FOTOS"): return

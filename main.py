@@ -223,7 +223,7 @@ ITENS_CAT = [
     {"id": "tiro_preciso", "rar": "comum", "cor": (160, 200, 220), "nome": ("Tiro Preciso", "Precise Shot"), "enigma": ("Oito ventos guiam sua pólvora...", "Eight winds guide your powder..."), "desc": ("Mira travada em 8 direções", "Aim locked to 8 directions")},
     {"id": "bota", "rar": "incomum", "cor": (145, 90, 50), "nome": ("Bota de Contrabandista", "Smuggler Boot"), "enigma": ("Passos firmes em convés escorregadio...", "Firm steps on slippery decks..."), "desc": ("+1.1 Velocidade | Imune à lentidão", "+1.1 Speed | Slow immunity")},
     {"id": "coracao_coral", "rar": "incomum", "cor": (235, 75, 95), "nome": ("Coração de Coral", "Coral Heart"), "enigma": ("O mar endureceu seu peito...", "The sea hardened your chest..."), "desc": ("+1 Coração Máximo e cura 1 inteiro", "+1 Max Heart & heals 1 full heart")},
-    {"id": "chiclete", "rar": "incomum", "cor": (245, 120, 185), "nome": ("Balas de Chiclete", "Bubblegum Bullets"), "enigma": ("Doces, grudentas e imparáveis...", "Sweet, sticky and unstoppable..."), "desc": ("Tiros quicam 2x (-0.4 dano acum.)", "Shots bounce 2x (-0.4 dmg stack)")},
+    {"id": "chiclete", "rar": "incomum", "cor": (245, 120, 185), "nome": ("Balas de Chiclete", "Bubblegum Bullets"), "enigma": ("Doces, grudentas e imparáveis...", "Sweet, sticky and unstoppable..."), "desc": ("Tiros quicam 2x (-0.4 dano)", "Shots bounce 2x (-0.4 dmg)")},
     {"id": "isca", "rar": "incomum", "cor": (85, 205, 165), "nome": ("Isca Torcida", "Twisted Bait"), "enigma": ("Nem o vento sabe para onde ela vai...", "Not even wind knows where it goes..."), "desc": ("Tiros fazem movimento em zigue-zague", "Shots travel in a zig-zag wave")},
     {"id": "chupeta", "rar": "incomum", "cor": (110, 195, 250), "nome": ("Chupeta", "Pacifier"), "enigma": ("Pequeno, birrento e rápido no gatilho...", "Tiny, cranky and fast on trigger..."), "desc": ("Encolhe hitbox e +22% cadência", "Shrinks hitbox & +22% fire rate")},
     {"id": "bala_prata", "rar": "incomum", "cor": (215, 225, 240), "nome": ("Bala de Prata", "Silver Bullet"), "enigma": ("Forjada para monstros do abismo...", "Forged for monsters of the abyss..."), "desc": ("1.5x dano em Bosses | -12% cadência", "1.5x Boss dmg | -12% fire rate")},
@@ -525,11 +525,7 @@ def carregar_banco_artes_v7(tile_size, W, H):
     sp_corte_v = _carregar_corte_vanne((int(tile_size * 3.2), int(tile_size * 2.0)))
     if sp_corte_v: banco["objs"]["corte_vanne"] = sp_corte_v
     img_raio = _carregar_img_limpa("raio.jpg", cortar_topo=False)
-    if img_raio:
-        area = img_raio.get_bounding_rect()
-        if area.width > 3 and area.height > 3: img_raio = img_raio.subsurface(area).copy()
-        if img_raio.get_height() > img_raio.get_width(): img_raio = pygame.transform.rotate(img_raio, 90)
-        banco["objs"]["raio"] = img_raio
+    if img_raio: banco["objs"]["raio"] = separar_frames_raio(img_raio)
     q_refil = _extrair_quadros_sheet(_carregar_img_limpa("refil.jpg"), 2, 1, (int(tile_size * 1.4), int(tile_size * 1.4)))
     if any(q_refil): banco["objs"]["refil"] = q_refil
 
@@ -1065,7 +1061,21 @@ def raio_em_cadeia(copias, origem, alvos, alcance):
         x, y = cadeia[-1][1], cadeia[-1][2]
     return cadeia
 
-def desenhar_raio(tela, pontos, imagem, grossura):
+def separar_frames_raio(img):
+    """raio.png: o frame 1 fica na metade de cima e o frame 2 na metade de baixo."""
+    larg, alt = img.get_size()
+    frames = []
+    for k in range(2):
+        metade = img.subsurface(pygame.Rect(0, k * (alt // 2), larg, alt // 2)).copy()
+        area = metade.get_bounding_rect()
+        if area.width <= 3 or area.height <= 3: continue
+        metade = metade.subsurface(area).copy()
+        if metade.get_height() > metade.get_width(): metade = pygame.transform.rotate(metade, 90)
+        frames.append(metade)
+    return frames
+
+def desenhar_raio(tela, pontos, frames, grossura, tempo=0):
+    imagem = frames[(tempo // 4) % len(frames)] if frames else None
     for (x1, y1), (x2, y2) in zip(pontos, pontos[1:]):
         dist = math.hypot(x2 - x1, y2 - y1)
         if dist < 2: continue
@@ -1083,6 +1093,11 @@ def desenhar_raio(tela, pontos, imagem, grossura):
         linha.append((x2, y2))
         pygame.draw.lines(tela, (90, 220, 255), False, linha, 6)
         pygame.draw.lines(tela, (245, 255, 255), False, linha, 2)
+
+def posicoes_sabres(copias, ticks, cx, cy, tile):
+    total = min(8, 2 + 2 * copias)
+    return [(cx + math.cos(ticks * 0.15 + k * 2 * math.pi / total) * tile * 1.5,
+             cy + math.sin(ticks * 0.15 + k * 2 * math.pi / total) * tile * 1.5) for k in range(total)]
 
 def desenhar_hud_colar_v4(tela, ox, oy, sw, colar_eq, idioma, T, f_peq, banco_artes=None):
     ix = 0 if idioma == "PT" else 1
@@ -1383,20 +1398,34 @@ def quebrar_texto(texto, fonte, largura_max):
     return linhas
 
 def aplicar_item_v4(it_id, st):
-    st["contagem"][it_id] = st["contagem"].get(it_id, 0) + 1
+    n = st["contagem"].get(it_id, 0) + 1
+    st["contagem"][it_id] = n
+    primeira = n == 1  # as desvantagens só valem na primeira cópia
     if it_id == "luneta": st["dano"] += 1.0; st["vel_tiro"] *= 1.18
-    elif it_id == "rum": st["cd_tiro"] = max(6, int(st["cd_tiro"] * 0.65)); st["imprecisao"] += 0.22
+    elif it_id == "rum":
+        st["cd_tiro"] = max(6, int(st["cd_tiro"] * 0.65))
+        if primeira: st["imprecisao"] += 0.22
     elif it_id == "bota": st["vel_bonus"] += 1.1; st["imune_slow"] = True
     elif it_id == "coracao_coral": st["max_cor"] += 1; st["vida_meios"] = min(st["max_cor"] * 2, st["vida_meios"] + 2)
-    elif it_id == "chiclete": st["quica"] += 2; st["dano"] = max(0.5, st["dano"] - 0.4)
+    elif it_id == "chiclete":
+        st["quica"] += 2
+        if primeira: st["dano"] = max(0.5, st["dano"] - 0.4)
     elif it_id == "chupeta": st["escala"] = max(0.55, st["escala"] * 0.85); st["cd_tiro"] = max(6, int(st["cd_tiro"] * 0.78))
-    elif it_id == "bala_prata": st["cd_tiro"] = int(st["cd_tiro"] * 1.12)
+    elif it_id == "bala_prata":
+        if primeira: st["cd_tiro"] = int(st["cd_tiro"] * 1.12)
     elif it_id == "soco": st["cd_tiro"] = max(6, int(st["cd_tiro"] * 0.85))
-    elif it_id == "halteres": st["dano"] += 2.0; st["max_cor"] += 2; st["vida_meios"] += 4; st["vel_bonus"] -= 0.7; st["escala"] = min(1.4, st["escala"] * 1.18)
-    elif it_id == "mosquete": st["cd_tiro"] = int(st["cd_tiro"] * 1.25)
+    elif it_id == "halteres":
+        st["dano"] += 2.0; st["max_cor"] += 2; st["vida_meios"] += 4
+        if primeira: st["vel_bonus"] -= 0.7; st["escala"] = min(1.4, st["escala"] * 1.18)
+    elif it_id == "mosquete":
+        if primeira: st["cd_tiro"] = int(st["cd_tiro"] * 1.25)
     elif it_id == "asas": st["voa"] = True; st["vel_bonus"] += 0.6
-    elif it_id == "terceiro_olho": st["cd_tiro"] = int(st["cd_tiro"] * 1.15)
+    elif it_id == "terceiro_olho":
+        if primeira: st["cd_tiro"] = int(st["cd_tiro"] * 1.15)
     elif it_id == "livro_kael": st["tem_grimorio"] = True
+    # itens de efeito único: cada cópia extra soma dano
+    if not primeira and it_id in ("arpao", "chapeu_perd", "tiro_preciso", "isca", "visionario"):
+        st["dano"] += 0.5
 
 def desbloquear_personagem_save(nome_p, save_atual, slot_atual, st, T):
     if nome_p not in save_atual.get("desbloqueados", ["Croster"]):
@@ -1498,7 +1527,7 @@ def atualizar_inimigos_v7(inimigos, p_cx, p_cy, w_s, h_s, paredes, pedras, burac
         if ini["atk_anim"] > 0: ini["atk_anim"] -= 1
         if ini["veneno"] > 0:
             ini["veneno"] -= 1
-            if ini["veneno"] % 30 == 0: ini["hp"] -= max(0.5, st["dano"] * 0.5)
+            if ini["veneno"] % 30 == 0: ini["hp"] -= max(0.5, st["dano"] * 0.5) * (1.0 + 0.5 * max(0, st["contagem"].get("veneno", 0) - 1))
         if ini["hp"] <= 0:
             audio.tocar("morte"); st["ouro"] += 1
             if not ini.get("aliado"):
@@ -1932,7 +1961,7 @@ def main():
     px, py, vx_p, vy_p, lado, andando = 0.0, 0.0, 0.0, 0.0, "dir", False
 
     inimigos, tiros_player, tiros_inimigos, cocos_alvos, gosmas = [], [], [], [], []
-    raios = []
+    raios, explosoes = [], []
     dedos = {}
     finger_esq, finger_dir = None, None
     joy_esq_pos, joy_dir_pos = None, None
@@ -2019,7 +2048,7 @@ def main():
         t_sala = salas[at]
         w_s, h_s, paredes, portas, pedras, buracos, sem_parede_topo = criar_mapa_sala(t_sala, layouts[at], portais, andar)
         preparar_sala_v4(at, t_sala, w_s, h_s, salas_dados, st["contagem"])
-        raios.clear(); tiros_player.clear(); tiros_inimigos.clear(); cocos_alvos.clear(); gosmas.clear(); st["foco_tipo"].clear()
+        raios.clear(); explosoes.clear(); tiros_player.clear(); tiros_inimigos.clear(); cocos_alvos.clear(); gosmas.clear(); st["foco_tipo"].clear()
         st["ancora_puxao"] = None; st["ancora_mov_acum"] = 0.0; st["ancora_ang_ult"] = None
         bosses_ativos = []
         if at not in salas_limpas and t_sala == "NORMAL":
@@ -2069,7 +2098,7 @@ def main():
         pausado, confirmando_reset, game_over, eid_aberto = False, False, False, False
         bau_final_ativo, bau_final_y, porta_rush_aberta, porta_culpa_aberta, cutscene_final_tipo = False, 0.0, False, False, None
         invencivel_frames, lento_frames = 0, 0; vx_p, vy_p = 0.0, 0.0
-        st["dano_no_andar"] = 0; st["dash_t"] = 0; st["tinta_t"] = 0; st["shake_t"] = 0
+        st["dano_no_andar"] = 0; st["sabres_t"] = 0; st["dash_t"] = 0; st["tinta_t"] = 0; st["shake_t"] = 0
         st["ancora_puxao"] = None; st["ancora_mov_acum"] = 0.0; st["ancora_ang_ult"] = None; st["slash_t"] = 0
         st["seg_esp"] = False; esp_finger = None
         dedos.clear(); finger_esq = None; finger_dir = None; joy_esq_pos = None; joy_dir_pos = None
@@ -2145,12 +2174,40 @@ def main():
         st["vida_meios"] = max(0, st["vida_meios"] - qtd_meios)
         st["dano_no_andar"] += 1
         invencivel_frames = 75; audio.tocar("dano")
-        if st["contagem"].get("coroa_sabres", 0) > 0: st["sabres_t"] = 180
+        if st["contagem"].get("coroa_sabres", 0) > 0: st["sabres_t"] = 120 + 60 * st["contagem"]["coroa_sabres"]
         if st["vida_meios"] <= 0:
             causa_morte_id = origem_id; causa_morte_nome = origem_nome; game_over = True
             salvar_estado_run_completo(False)
 
+    def explodir(x, y, atingido, dano):
+        n = st["contagem"].get("polvora_negra", 0)
+        if n <= 0: return
+        raio_ex = TILE * (1.5 + 0.35 * (n - 1))
+        for i in inimigos:
+            if i is not atingido and not i.get("aliado") and not (i["id"] == "jester" and i["estado"] == "caixao") and math.hypot((i["x"] + 0.5) * TILE - x, (i["y"] + 0.5) * TILE - y) <= raio_ex:
+                i["hp"] -= dano * 0.5
+        for b in bosses_ativos:
+            if b is not atingido and not b.get("invul") and math.hypot(b["x"] * TILE - x, b["y"] * TILE - y) <= raio_ex + TILE:
+                b["hp"] -= dano * 0.5
+        explosoes.append({"x": x, "y": y, "r": raio_ex, "t": 10})
+
+    def mult_crescente(tipo):
+        """Pólvora Crescente: cada acerto no mesmo tipo, na mesma sala, aumenta o dano."""
+        n = st["contagem"].get("polvora_cresc", 0)
+        if n <= 0: return 1.0
+        acertos = st["foco_tipo"].get(tipo, 0)
+        st["foco_tipo"][tipo] = acertos + 1
+        return min(2.0 + 0.5 * (n - 1), 1.0 + 0.1 * n * acertos)
+
+    def empurrar(ini, vx, vy):
+        mag = math.hypot(vx, vy) or 1.0
+        nx, ny = ini["x"] + vx / mag * 0.8, ini["y"] + vy / mag * 0.8
+        casa = (int(nx + 0.5), int(ny + 0.5))
+        if 0 < casa[0] < w_s - 1 and 0 < casa[1] < h_s - 1 and casa not in paredes and casa not in pedras and casa not in buracos:
+            ini["x"], ini["y"] = nx, ny
+
     def soltar_raio(x, y, atingido, dano):
+        explodir(x, y, atingido, dano)
         copias = st["contagem"].get("eletrica", 0)
         if copias <= 0: return
         alvos = [(i, (i["x"] + 0.5) * TILE, (i["y"] + 0.5) * TILE) for i in inimigos
@@ -2836,7 +2893,7 @@ def main():
                     elif sala_trancada:
                         st["amp_cd"] -= 1
                         if st["amp_cd"] <= 0:
-                            st["amp_cd"] = 1800
+                            st["amp_cd"] = max(900, 2100 - 300 * st["contagem"]["ampulheta"])
                             st["amp_ativo"] = 600
                             st["amp_evento"] = random.randint(1, 5)
                             st["msg_temp"] = T[f"caos_{st['amp_evento']}"]
@@ -2977,8 +3034,8 @@ def main():
                     elif col_player(px - 4, py + vy_p) is None: px -= 2.2
                     elif col_player(px + 4, py + vy_p) is None: px += 2.2
                     else: vy_p = 0.0
-                    if st["contagem"].get("limao", 0) > 0 and ticks % 10 == 0:
-                        gosmas.append({"x": (px + TILE) / TILE, "y": (py + TILE) / TILE, "tempo": 120, "aliada": True})
+                    if st["contagem"].get("limao", 0) > 0 and ticks % max(4, 12 - 2 * st["contagem"]["limao"]) == 0:
+                        gosmas.append({"x": (px + TILE) / TILE, "y": (py + TILE) / TILE, "tempo": 75 + 45 * st["contagem"]["limao"], "aliada": True})
                     pt = rx if rx in ["N","S","O","L"] else (ry if ry in ["N","S","O","L"] else None)
                     if pt:
                         ddx, ddy = {"N": (0, -1), "S": (0, 1), "O": (-1, 0), "L": (1, 0)}[pt]
@@ -3012,7 +3069,7 @@ def main():
                         if pers_n == "Vanne":
                             tiro_cd = max(5, int(st["cd_tiro"] * (0.42 if ev_caos == 4 else 0.85)))
                             st["slash_t"] = 10; st["slash_ang"] = ang_t; audio.tocar("tiro")
-                            alcance_v = TILE * (2.35 if st["contagem"].get("detector", 0) > 0 else 1.85)
+                            n_det = st["contagem"].get("detector", 0); alcance_v = TILE * (min(3.1, 2.1 + 0.25 * n_det) if n_det else 1.85)
                             dano_v = st["dano"] * 1.45 * (2.5 if ev_caos == 3 else (0.5 if ev_caos == 4 else 1.0))
                             if st["colar"] and st["colar"]["id"] == "olho_abismo" and random.random() < 0.20:
                                 dano_v *= 2.0; st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
@@ -3022,11 +3079,11 @@ def main():
                                 if ini.get("aliado") or (ini["id"] == "jester" and ini["estado"] == "caixao"): continue
                                 dx_v, dy_v = (ini["x"] + 0.5) * TILE - (px + TILE), (ini["y"] + 0.5) * TILE - (py + TILE)
                                 if math.hypot(dx_v, dy_v) <= alcance_v and abs((math.atan2(dy_v, dx_v) - ang_t + math.pi) % (2 * math.pi) - math.pi) <= 1.15:
-                                    ini["hp"] -= dano_v; audio.tocar("acerto")
+                                    ini["hp"] -= dano_v * mult_crescente(ini["id"]); audio.tocar("acerto")
                                     if not soltou_v:
                                         soltou_v = True; soltar_raio((ini["x"] + 0.5) * TILE, (ini["y"] + 0.5) * TILE, ini, dano_v)
                                     st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
-                                    if st["contagem"].get("veneno", 0) > 0: ini["veneno"] = 120
+                                    if st["contagem"].get("veneno", 0) > 0: ini["veneno"] = 60 + 60 * st["contagem"]["veneno"]
                                     if ini["id"] == "baiacu" and ini["hp"] > 0 and ini["inflado"] <= 0:
                                         disparar_espinhos_baiacu(ini, TILE, tiros_inimigos, audio)
                             for b_a in bosses_ativos:
@@ -3034,7 +3091,7 @@ def main():
                                 by_hit = (1.1 * TILE) if b_a["id"] in ("kraken_full", "kraken_t") else (b_a["y"] * TILE)
                                 dx_v, dy_v = b_a["x"] * TILE - (px + TILE), by_hit - (py + TILE)
                                 if math.hypot(dx_v, dy_v) <= alcance_v + TILE * 0.9 and abs((math.atan2(dy_v, dx_v) - ang_t + math.pi) % (2 * math.pi) - math.pi) <= 1.25:
-                                    mult_b = 1.5 if st["contagem"].get("bala_prata", 0) > 0 else 1.0
+                                    n_prata = st["contagem"].get("bala_prata", 0); mult_b = min(2.5, 1.25 + 0.25 * n_prata) if n_prata else 1.0
                                     b_a["hp"] -= dano_v * mult_b; audio.tocar("acerto")
                                     if not soltou_v:
                                         soltou_v = True; soltar_raio(b_a["x"] * TILE, by_hit, b_a, dano_v)
@@ -3050,13 +3107,27 @@ def main():
                             tiro_cd = max(4, int(st["cd_tiro"] * cd_mult)); audio.tocar("tiro")
                             if st["contagem"].get("chapeu_perd", 0) > 0: st["lado_alt"] = -st["lado_alt"]; ang_t += (math.pi / 2) * st["lado_alt"]
                             st["tiro_num"] += 1
-                            eh_soco = st["contagem"].get("soco", 0) > 0 and (st["tiro_num"] % 11 == 0)
-                            angs = [ang_t - 0.22, ang_t, ang_t + 0.22] if st["contagem"].get("mosquete", 0) > 0 else [ang_t]
+                            eh_soco = st["contagem"].get("soco", 0) > 0 and (st["tiro_num"] % max(5, 13 - 2 * st["contagem"]["soco"]) == 0)
+                            n_mosq = st["contagem"].get("mosquete", 0)
+                            total = min(5, n_mosq + 2) if n_mosq else 1
+                            angs = [ang_t + (k - (total - 1) / 2) * 0.22 for k in range(total)]
                             for a_f in angs:
                                 af = a_f + random.uniform(-st["imprecisao"], st["imprecisao"])
                                 r_base = 10 if (eh_soco or pers_n == "Barnaby") else 5
                                 if ev_caos == 1: r_base *= 2
+                                if st["contagem"].get("polvora_negra", 0) > 0: r_base += 3
                                 tiros_player.append({"x": px + TILE, "y": py + TILE, "vx": math.cos(af) * vel_t_ef, "vy": math.sin(af) * vel_t_ef, "ang_base": af, "vel_mag": vel_t_ef, "dano": st["dano"] * dano_mult_p * (2.0 if eh_soco else 1.0), "raio": r_base, "perfura": st["contagem"].get("arpao", 0) > 0, "esp": False, "soco": eh_soco, "quica": st["quica"], "hits": set(), "idade": 0})
+
+                if st["sabres_t"] > 0:
+                    st["sabres_t"] -= 1
+                    for sx, sy in posicoes_sabres(st["contagem"]["coroa_sabres"], ticks, px + TILE, py + TILE, TILE):
+                        if ticks % 10: break
+                        for ini in inimigos:
+                            if not ini.get("aliado") and not (ini["id"] == "jester" and ini["estado"] == "caixao") and math.hypot((ini["x"] + 0.5) * TILE - sx, (ini["y"] + 0.5) * TILE - sy) < TILE * 0.8:
+                                ini["hp"] -= st["dano"] * 0.8
+                        for b_a in bosses_ativos:
+                            if not b_a.get("invul") and math.hypot(b_a["x"] * TILE - sx, b_a["y"] * TILE - sy) < TILE * 1.4:
+                                b_a["hp"] -= st["dano"] * 0.8
 
                 tem_homing = st["contagem"].get("terceiro_olho", 0) > 0 or (ev_caos == 2)
                 for tp in tiros_player[:]:
@@ -3075,7 +3146,8 @@ def main():
                             ang_at = math.atan2(tp["vy"], tp["vx"])
                             ang_alvo = math.atan2(ay_h - tp["y"], ax_h - tp["x"])
                             diff_h = (ang_alvo - ang_at + math.pi) % (2 * math.pi) - math.pi
-                            giro = 0.085 if st["contagem"].get("terceiro_olho", 0) > 0 else 0.045
+                            n_olho = st["contagem"].get("terceiro_olho", 0)
+                            giro = min(0.15, 0.055 + 0.03 * n_olho) if n_olho else 0.045
                             ang_nv = ang_at + max(-giro, min(giro, diff_h))
                             vmag = math.hypot(tp["vx"], tp["vy"])
                             tp["vx"], tp["vy"] = math.cos(ang_nv) * vmag, math.sin(ang_nv) * vmag
@@ -3090,7 +3162,8 @@ def main():
                     else:
                         tp["x"] += tp["vx"]; tp["y"] += tp["vy"]
 
-                    if st["contagem"].get("detector", 0) > 0: tp["raio"] = min(TILE, tp["raio"] + 0.08)
+                    n_det = st["contagem"].get("detector", 0)
+                    if n_det: tp["raio"] = max(tp["raio"], min(TILE * (0.75 + 0.25 * min(n_det, 4)), tp["raio"] + 0.08 * n_det))
                     gx, gy = int(tp["x"] // TILE), int(tp["y"] // TILE)
                     if (gx, gy) in paredes or (gx, gy) in portas:
                         if tp.get("quica", 0) > 0: tp["quica"] -= 1; tp["vx"] = -tp["vx"]; tp["vy"] = -tp["vy"]; tp["ang_base"] = math.atan2(tp["vy"], tp["vx"])
@@ -3108,10 +3181,10 @@ def main():
                         by_hit = (1.1 * TILE) if b_a["id"] in ("kraken_full", "kraken_t") else (b_a["y"] * TILE)
                         if math.hypot(tp["x"] - b_a["x"] * TILE, tp["y"] - by_hit) < raio_hit_b + tp.get("raio", 5):
                             tp["hits"].add(id(b_a))
-                            mult_b = 1.5 if st["contagem"].get("bala_prata", 0) > 0 else 1.0
+                            n_prata = st["contagem"].get("bala_prata", 0); mult_b = min(2.5, 1.25 + 0.25 * n_prata) if n_prata else 1.0
                             mult_crit = 2.0 if (tem_olho and random.random() < 0.20) else 1.0
                             if mult_crit > 1.0: st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
-                            b_a["hp"] -= tp["dano"] * mult_b * mult_crit; audio.tocar("acerto"); acertou_b = True
+                            b_a["hp"] -= tp["dano"] * mult_b * mult_crit * mult_crescente(b_a["id"]); audio.tocar("acerto"); acertou_b = True
                             if not tp.get("esp"): soltar_raio(tp["x"], tp["y"], b_a, tp["dano"])
                             if not tp.get("esp"): st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
                             if not tp.get("perfura") and tp in tiros_player: tiros_player.remove(tp)
@@ -3124,12 +3197,14 @@ def main():
                             tp["hits"].add(id(ini))
                             mult_crit = 2.0 if (tem_olho and random.random() < 0.20) else 1.0
                             if mult_crit > 1.0: st["msg_temp"] = T["critico"]; st["msg_temp_t"] = 35
-                            ini["hp"] -= tp["dano"] * mult_crit; audio.tocar("acerto")
+                            ini["hp"] -= tp["dano"] * mult_crit * mult_crescente(ini["id"]);
+                            audio.tocar("acerto")
+                            if tp.get("soco"): empurrar(ini, tp["vx"], tp["vy"])
                             if not tp.get("esp"): soltar_raio(tp["x"], tp["y"], ini, tp["dano"])
                             if ini["id"] == "baiacu" and ini["hp"] > 0 and ini["inflado"] <= 0:
                                 disparar_espinhos_baiacu(ini, TILE, tiros_inimigos, audio)
                             if not tp.get("esp"): st["carga_esp"] = min(100.0, st["carga_esp"] + ganho_esp)
-                            if st["contagem"].get("veneno", 0) > 0: ini["veneno"] = 120
+                            if st["contagem"].get("veneno", 0) > 0: ini["veneno"] = 60 + 60 * st["contagem"]["veneno"]
                             if not tp.get("perfura") and tp in tiros_player: tiros_player.remove(tp)
                             break
 
@@ -3160,7 +3235,7 @@ def main():
                     if (gx, gy) in paredes or (gx, gy) in pedras or (gx, gy) in portas:
                         tiros_inimigos.remove(ti); continue
                     if math.hypot(ti["x"] - (px + TILE), ti["y"] - (py + TILE)) < TILE * 0.72:
-                        if ti["tipo"] == "banana": lento_frames = 120
+                        if ti["tipo"] == "banana": lento_frames = 0 if st["imune_slow"] else 120
                         elif ti["tipo"] == "tinta":
                             st["tinta_t"] = 210; tomar_dano(1, ti["oid"], ti["onome"])
                         elif ti["tipo"] in ("ancora", "ancora_boss"):
@@ -3247,10 +3322,19 @@ def main():
                 pygame.draw.circle(tela, cor_tp, (int(ox + tp["x"]), int(oy + tp["y"])), int(tp.get("raio", 5)))
 
             for r_el in raios[:]:
-                desenhar_raio(tela, [(ox + x_r, oy + y_r) for x_r, y_r in r_el["pontos"]], banco_artes["objs"].get("raio"), int(TILE * 0.8))
+                desenhar_raio(tela, [(ox + x_r, oy + y_r) for x_r, y_r in r_el["pontos"]], banco_artes["objs"].get("raio"), int(TILE * 0.8), ticks)
                 if not pausado and not game_over and not eid_aberto:
                     r_el["t"] -= 1
                     if r_el["t"] <= 0: raios.remove(r_el)
+            for ex_p in explosoes[:]:
+                centro = (int(ox + ex_p["x"]), int(oy + ex_p["y"]))
+                pygame.draw.circle(tela, (255, 145, 45), centro, int(ex_p["r"] * (1.0 - ex_p["t"] / 14.0)), 4)
+                ex_p["t"] -= 1
+                if ex_p["t"] <= 0: explosoes.remove(ex_p)
+            if st["sabres_t"] > 0:
+                for sx, sy in posicoes_sabres(st["contagem"]["coroa_sabres"], ticks, px + TILE, py + TILE, TILE):
+                    dx_s, dy_s = sx - (px + TILE), sy - (py + TILE)
+                    pygame.draw.line(tela, (215, 225, 240), (ox + sx - dx_s * 0.22, oy + sy - dy_s * 0.22), (ox + sx + dx_s * 0.18, oy + sy + dy_s * 0.18), 5)
 
             def desenhar_corrente_entre(x1, y1, x2, y2):
                 dist_c = max(1.0, math.hypot(x2 - x1, y2 - y1))
