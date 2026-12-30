@@ -35,6 +35,9 @@ jobs:
           pip install buildozer==1.5.0 cython==0.29.36 setuptools
 
       - name: Criar o APK
+        env:
+          # pygame 2.1.0 (o padrão) não compila no Python 3.11
+          VERSION_pygame: "2.1.3"
         run: buildozer -v android debug
 
       - name: Conferir se as imagens entraram no APK
