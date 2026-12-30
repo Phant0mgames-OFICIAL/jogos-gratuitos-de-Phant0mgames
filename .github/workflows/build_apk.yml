@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/**", "buildozer.spec", "main.py"]
+    paths: [".github/**", "!.github/workflows/testar_android.yml", "buildozer.spec", "main.py"]
 
 permissions:
   contents: write
