@@ -21,6 +21,13 @@ def flip():
         os._exit(0)
 pygame.display.flip = flip
 
+# Imita o APK em um celular que bloqueia comandos como o "fc-list"
+import subprocess
+def bloqueado(*a, **k):
+    raise PermissionError(13, "Permission denied")
+subprocess.Popen = bloqueado
+os.environ["ANDROID_ARGUMENT"] = os.getcwd()
+
 sys.path.insert(0, os.getcwd())
 runpy.run_path("main.py", run_name="__main__")
 sys.exit("O jogo fechou antes da hora")

@@ -1,6 +1,16 @@
 import os, sys, json, random, time, math, wave, struct, base64, hashlib, io, zlib
 import pygame
 
+# No APK, procurar fontes do sistema usa o comando "fc-list", que alguns
+# celulares bloqueiam e o jogo fecha. Usa a fonte que vem dentro do pygame.
+if "ANDROID_ARGUMENT" in os.environ:
+    def _fonte_do_apk(nome, tamanho, bold=False, italic=False):
+        fonte = pygame.font.Font(None, int(tamanho))
+        fonte.set_bold(bold)
+        fonte.set_italic(italic)
+        return fonte
+    pygame.font.SysFont = _fonte_do_apk
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DADOS_DIR = os.environ.get("ANDROID_PRIVATE", BASE_DIR)
 ARQUIVO_SAVES = os.path.join(DADOS_DIR, "saves_os.json")
