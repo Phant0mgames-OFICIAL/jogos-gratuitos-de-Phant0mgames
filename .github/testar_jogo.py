@@ -7,6 +7,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 import pygame
 
 RW, RH = int(sys.argv[1]), int(sys.argv[2])
+pygame.SCALED = 0  # no teste, a ampliação é feita pelo próprio jogo
 class Info:
     current_w, current_h = RW, RH
 pygame.display.Info = lambda: Info
@@ -53,7 +54,10 @@ def preparar(pos, tipo, w, h, dados, contagem):
     if os.environ.get("TODOS"):
         for it in jogo["ITENS_CAT"]:
             if it["id"] != "livro_kael": contagem[it["id"]] = 3
-    return preparar_original(pos, tipo, w, h, dados, contagem)
+    sala = preparar_original(pos, tipo, w, h, dados, contagem)
+    if pos == (0, 0) and not sala["loot"]:  # um item no chão, para aparecer a frase
+        sala["loot"].append({"tipo": "item", "x": w // 2 + 0.5, "y": h // 2 + 0.5, "preco": 0, "dado": jogo["ITENS_CAT"][0]})
+    return sala
 raio_original = jogo["raio_em_cadeia"]
 def raio(*a, **k):
     cadeia = raio_original(*a, **k)
@@ -79,8 +83,9 @@ def clicar(x, y):
 def dedo(tipo, numero, x, y):
     pygame.event.post(pygame.event.Event(tipo, finger_id=numero, x=x / W, y=y / H))
 
+LM = min(W, 800); MX = (W - LM) // 2
 cliques = {5: (W // 2, 392), 12: (W // 2, 168), 19: (W // 2, 300),
-           26: (W // 2 + 10 + (W // 2 - 35) // 2, 167), 33: (W // 2, 326)}
+           26: (MX + LM // 2 + 10 + (LM // 2 - 35) // 2, 167), 33: (W // 2, 326)}
 fotos = {3: "titulo", 10: "saves", 24: "menu", 31: "personagem", 45: "jogo"}
 flip_real = pygame.display.flip
 def flip():
@@ -99,6 +104,11 @@ def flip():
     if estado["raio"] == q - 10: clicar(W - 169, 38)
     if estado["raio"] == q - 20:
         foto("inventario")
+        larg = min(W - 56, 760)
+        clicar((W - larg) // 2 + larg - 60, 146)  # fecha o inventário
+    if estado["raio"] == q - 24: clicar(W - 77, 38)  # pausa
+    if estado["raio"] == q - 30:
+        foto("pausa")
         print(f"OK: tela {RW}x{RH}, raio saltou em {estado['saltos']} inimigos")
         os._exit(0)
     if q > 1500:

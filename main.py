@@ -1123,7 +1123,7 @@ def desenhar_hud_colar_v4(tela, ox, oy, sw, colar_eq, idioma, T, f_peq, banco_ar
 def desenhar_eid_v4(tela, W, H, itens_run_objs, idioma, T, f_txt, f_peq, banco_artes=None):
     ix = 0 if idioma == "PT" else 1
     ov = pygame.Surface((W, H), pygame.SRCALPHA); ov.fill((10, 12, 18, 220)); tela.blit(ov, (0, 0))
-    box = pygame.Rect(28, 120, W - 56, H - 260)
+    larg = min(W - 56, 760); box = pygame.Rect((W - larg) // 2, 120, larg, H - 260)
     pygame.draw.rect(tela, (28, 32, 44), box, border_radius=14)
     pygame.draw.rect(tela, (235, 185, 50), box, 2, border_radius=14)
     tit = f_txt.render(T["inv_titulo"], True, (245, 200, 65))
@@ -1879,15 +1879,21 @@ def main():
     info = pygame.display.Info()
     RW, RH = (info.current_w, info.current_h) if info.current_w > 0 else (1280, 720)
     RW, RH = max(RW, RH), min(RW, RH)
-    pygame.display.set_mode((RW, RH))
     # O jogo é desenhado numa tela deitada de 720 de altura e depois ampliado para o aparelho.
     H = 720
     W = max(960, int(round(H * RW / RH)))
+    os.environ["SDL_RENDER_SCALE_QUALITY"] = "1"  # ampliação suave, sem serrilhar o texto
+    try:
+        if not pygame.SCALED: raise pygame.error("sem SCALED")
+        pygame.display.set_mode((W, H), pygame.SCALED | pygame.FULLSCREEN)
+    except pygame.error:
+        pygame.display.set_mode((RW, RH))
     tela = pygame.Surface((W, H)).convert()
 
     def mostrar():
         real = pygame.display.get_surface()
-        pygame.transform.scale(tela, real.get_size(), real)
+        if real.get_size() == (W, H): real.blit(tela, (0, 0))
+        else: pygame.transform.smoothscale(tela, real.get_size(), real)
         pygame.display.flip()
 
     def para_tela(pos):
@@ -1902,8 +1908,8 @@ def main():
 
     f_titulo = pygame.font.SysFont("arial", max(32, H // 14), bold=True)
     f_sub = pygame.font.SysFont("arial", max(20, H // 24), bold=True)
-    f_txt = pygame.font.SysFont("arial", max(16, H // 30))
-    f_peq = pygame.font.SysFont("arial", max(14, H // 36))
+    f_txt = pygame.font.SysFont("arial", max(16, H // 26))
+    f_peq = pygame.font.SysFont("arial", max(14, H // 31))
     TILE = max(26, min((W - 500) // 13, (H - 72) // 11))
     banco_artes = carregar_banco_artes_v7(TILE, W, H)
     sp_dir, sp_esq, sp_costas = carregar_sprite_croster_2x2(TILE)
@@ -2220,6 +2226,14 @@ def main():
         if cadeia:
             raios.append({"pontos": [(x, y)] + [(cx, cy) for _, cx, cy in cadeia], "t": 14})
 
+    LM = min(W, 800)          # largura do painel central
+    MX = (W - LM) // 2        # onde o painel começa
+    painel = tela.subsurface(pygame.Rect(MX, 0, LM, H))
+
+    def no_painel(lista):
+        return [pygame.event.Event(e.type, dict(e.dict, pos=(e.pos[0] - MX, e.pos[1])))
+                if e.type == pygame.MOUSEBUTTONDOWN else e for e in lista]
+
     while True:
         ticks += 1
         audio.atualizar_bgm()
@@ -2239,17 +2253,17 @@ def main():
                 if not dedos: esp_usou_finger = False
 
         if estado == "TITULO":
-            pygame.draw.rect(tela, (235, 185, 50), (30, H // 5, W - 60, 4))
+            pygame.draw.rect(painel, (235, 185, 50), (30, H // 5, LM - 60, 4))
             t1 = f_titulo.render("O S  (THE CHEST)", True, (245, 200, 65))
-            tela.blit(t1, t1.get_rect(center=(W // 2, H // 5 + 55)))
-            pygame.draw.rect(tela, (235, 185, 50), (30, H // 5 + 105, W - 60, 4))
+            painel.blit(t1, t1.get_rect(center=(LM // 2, H // 5 + 55)))
+            pygame.draw.rect(painel, (235, 185, 50), (30, H // 5 + 105, LM - 60, 4))
             sub = f_txt.render(T["sub_titulo"], True, (200, 205, 215))
-            tela.blit(sub, sub.get_rect(center=(W // 2, H // 5 + 150)))
-            btn_jogar = pygame.Rect(W // 2 - 140, H // 2, 280, 64)
-            btn_sair = pygame.Rect(W // 2 - 140, H // 2 + 85, 280, 56)
-            desenhar_botao(tela, btn_jogar, T["iniciar"], f_sub, (40, 115, 70), (90, 210, 130))
-            desenhar_botao(tela, btn_sair, T["sair"], f_sub, (110, 40, 40), (200, 90, 90))
-            for ev in eventos:
+            painel.blit(sub, sub.get_rect(center=(LM // 2, H // 5 + 150)))
+            btn_jogar = pygame.Rect(LM // 2 - 140, H // 2, 280, 64)
+            btn_sair = pygame.Rect(LM // 2 - 140, H // 2 + 85, 280, 56)
+            desenhar_botao(painel, btn_jogar, T["iniciar"], f_sub, (40, 115, 70), (90, 210, 130))
+            desenhar_botao(painel, btn_sair, T["sair"], f_sub, (110, 40, 40), (200, 90, 90))
+            for ev in no_painel(eventos):
                 if ev.type == pygame.KEYDOWN and ev.key in [pygame.K_RETURN, pygame.K_SPACE]: estado = "SAVES"
                 elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                     if btn_jogar.collidepoint(ev.pos): estado = "SAVES"
@@ -2258,19 +2272,19 @@ def main():
         elif estado == "SAVES":
             saves = carregar_saves()
             hdr = f_sub.render(T["sel_save"], True, (90, 215, 235))
-            tela.blit(hdr, hdr.get_rect(center=(W // 2, 55)))
+            painel.blit(hdr, hdr.get_rect(center=(LM // 2, 55)))
             slots_r = {}
             for i, s in enumerate(["1", "2", "3"]):
-                r = pygame.Rect(35, 130 + i * 95, W - 70, 76); slots_r[s] = r; inf = saves[s]
+                r = pygame.Rect(35, 130 + i * 95, LM - 70, 76); slots_r[s] = r; inf = saves[s]
                 marca_c = " [♛]" if (inf and inf.get("final_culpa")) else (" [⚡]" if (inf and inf.get("final_rush")) else "")
                 txt = f"[{s}] --- {T['vazio']} ---" if inf is None else f"[{s}] {inf['personagem']}{marca_c} | Andar: {inf['andar']}/10 | Runs: {inf['runs']}"
                 cor_b = (80, 90, 110) if inf is None else ((220, 70, 70) if apagando else (235, 185, 50))
-                desenhar_botao(tela, r, txt, f_txt, (35, 42, 56), cor_b)
-            btn_del = pygame.Rect(35, 440, (W - 85) // 2, 56)
-            btn_v = pygame.Rect(50 + (W - 85) // 2, 440, (W - 85) // 2, 56)
-            desenhar_botao(tela, btn_del, T["cancelar"] if apagando else T["apagar"], f_peq, (125, 45, 45), (220, 95, 95))
-            desenhar_botao(tela, btn_v, T["voltar"], f_peq)
-            for ev in eventos:
+                desenhar_botao(painel, r, txt, f_txt, (35, 42, 56), cor_b)
+            btn_del = pygame.Rect(35, 440, (LM - 85) // 2, 56)
+            btn_v = pygame.Rect(50 + (LM - 85) // 2, 440, (LM - 85) // 2, 56)
+            desenhar_botao(painel, btn_del, T["cancelar"] if apagando else T["apagar"], f_peq, (125, 45, 45), (220, 95, 95))
+            desenhar_botao(painel, btn_v, T["voltar"], f_peq)
+            for ev in no_painel(eventos):
                 if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                     if btn_v.collidepoint(ev.pos): apagando = False; estado = "TITULO"
                     elif btn_del.collidepoint(ev.pos): apagando = not apagando
@@ -2288,15 +2302,15 @@ def main():
 
         elif estado == "HISTORIA":
             hdr = f_sub.render(T["hist_tit"], True, (245, 200, 65))
-            tela.blit(hdr, hdr.get_rect(center=(W // 2, 55)))
+            painel.blit(hdr, hdr.get_rect(center=(LM // 2, 55)))
             yh = 120
             for b in T["hist"]:
-                for l in quebrar_texto(b, f_txt, W - 70):
-                    tela.blit(f_txt.render(l, True, (225, 230, 240)), (35, yh)); yh += 28
+                for l in quebrar_texto(b, f_txt, LM - 70):
+                    painel.blit(f_txt.render(l, True, (225, 230, 240)), (35, yh)); yh += 28
                 yh += 14
-            btn_c = pygame.Rect(W // 2 - 140, yh + 20, 280, 60)
-            desenhar_botao(tela, btn_c, T["cont"], f_sub, (40, 115, 70), (90, 210, 130))
-            for ev in eventos:
+            btn_c = pygame.Rect(LM // 2 - 140, yh + 20, 280, 60)
+            desenhar_botao(painel, btn_c, T["cont"], f_sub, (40, 115, 70), (90, 210, 130))
+            for ev in no_painel(eventos):
                 if (ev.type == pygame.KEYDOWN and ev.key == pygame.K_RETURN) or (ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1):
                     saves = carregar_saves()
                     saves[slot_atual] = garantir_campos_save({"personagem": "Croster", "andar": 1, "runs": 1, "desbloqueados": ["Croster"], "idioma": idioma, "sfx": audio.sfx_on, "audio": audio.audio_on, "run_ativa": False})
@@ -2304,26 +2318,26 @@ def main():
 
         elif estado == "HUB":
             garantir_campos_save(save_atual)
-            caixa_esq = pygame.Rect(25, 130, (W // 2) - 35, 340)
-            pygame.draw.rect(tela, (26, 30, 40), caixa_esq, border_radius=12)
-            pygame.draw.rect(tela, (235, 185, 50), caixa_esq, 2, border_radius=12)
+            caixa_esq = pygame.Rect(25, 130, (LM // 2) - 35, 340)
+            pygame.draw.rect(painel, (26, 30, 40), caixa_esq, border_radius=12)
+            pygame.draw.rect(painel, (235, 185, 50), caixa_esq, 2, border_radius=12)
             t_o = f_titulo.render("O S", True, (245, 200, 65))
             t_c = f_sub.render("(THE CHEST)", True, (245, 200, 65))
-            tela.blit(t_o, t_o.get_rect(center=(caixa_esq.centerx, caixa_esq.top + 65)))
-            tela.blit(t_c, t_c.get_rect(center=(caixa_esq.centerx, caixa_esq.top + 115)))
-            tela.blit(f_peq.render(f"Save {slot_atual} | Runs: {save_atual['runs']}", True, (180, 190, 210)), (caixa_esq.left + 14, caixa_esq.bottom - 90))
-            tela.blit(f_peq.render(f"Andar/Floor: {save_atual['andar']}/10", True, (180, 190, 210)), (caixa_esq.left + 14, caixa_esq.bottom - 64))
-            tela.blit(f_peq.render(f"Diário/Daily: {save_atual.get('recorde_diario', 0)}", True, (245, 205, 85)), (caixa_esq.left + 14, caixa_esq.bottom - 38))
-            bx, bw_hub = (W // 2) + 10, (W // 2) - 35
+            painel.blit(t_o, t_o.get_rect(center=(caixa_esq.centerx, caixa_esq.top + 65)))
+            painel.blit(t_c, t_c.get_rect(center=(caixa_esq.centerx, caixa_esq.top + 115)))
+            painel.blit(f_peq.render(f"Save {slot_atual} | Runs: {save_atual['runs']}", True, (180, 190, 210)), (caixa_esq.left + 14, caixa_esq.bottom - 90))
+            painel.blit(f_peq.render(f"Andar/Floor: {save_atual['andar']}/10", True, (180, 190, 210)), (caixa_esq.left + 14, caixa_esq.bottom - 64))
+            painel.blit(f_peq.render(f"Diário/Daily: {save_atual.get('recorde_diario', 0)}", True, (245, 205, 85)), (caixa_esq.left + 14, caixa_esq.bottom - 38))
+            bx, bw_hub = (LM // 2) + 10, (LM // 2) - 35
             b_jogar = pygame.Rect(bx, 130, bw_hub, 74)
             b_best = pygame.Rect(bx, 216, bw_hub, 74)
             b_cfg = pygame.Rect(bx, 302, bw_hub, 74)
             b_vsaves = pygame.Rect(bx, 388, bw_hub, 82)
-            desenhar_botao(tela, b_jogar, T["jogar"], f_sub, (40, 115, 70), (90, 210, 130))
-            desenhar_botao(tela, b_best, T["bestiario"], f_peq, (75, 58, 28), (245, 200, 65))
-            desenhar_botao(tela, b_cfg, T["config"], f_peq)
-            desenhar_botao(tela, b_vsaves, T["voltar_saves"], f_peq, (95, 45, 45), (190, 95, 95))
-            for ev in eventos:
+            desenhar_botao(painel, b_jogar, T["jogar"], f_sub, (40, 115, 70), (90, 210, 130))
+            desenhar_botao(painel, b_best, T["bestiario"], f_peq, (75, 58, 28), (245, 200, 65))
+            desenhar_botao(painel, b_cfg, T["config"], f_peq)
+            desenhar_botao(painel, b_vsaves, T["voltar_saves"], f_peq, (95, 45, 45), (190, 95, 95))
+            for ev in no_painel(eventos):
                 if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                     if b_jogar.collidepoint(ev.pos):
                         if save_atual.get("run_ativa"):
@@ -2337,9 +2351,9 @@ def main():
 
         elif estado == "BESTIARIO":
             b_ini, b_boss, b_rel, b_ant_b, b_prx_b, b_vol_b, b_fechar_b, max_pg_b = desenhar_tela_bestiario(
-                tela, W, H, best_aba, best_pag, save_atual, banco_artes, sprites_ini, idioma, T, f_sub, f_txt, f_peq
+                painel, LM, H, best_aba, best_pag, save_atual, banco_artes, sprites_ini, idioma, T, f_sub, f_txt, f_peq
             )
-            for ev in eventos:
+            for ev in no_painel(eventos):
                 if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, getattr(pygame, "K_AC_BACK", -1)):
                     estado = "HUB"
                 elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
@@ -2352,14 +2366,14 @@ def main():
 
         elif estado == "CONFIG":
             hdr = f_sub.render(T["config"], True, (90, 215, 235))
-            tela.blit(hdr, hdr.get_rect(center=(W // 2, 95)))
-            b_lang = pygame.Rect(W // 2 - 165, 175, 330, 68); b_sfx = pygame.Rect(W // 2 - 165, 265, 330, 68)
-            b_aud = pygame.Rect(W // 2 - 165, 355, 330, 68); b_back = pygame.Rect(W // 2 - 165, 455, 330, 68)
-            desenhar_botao(tela, b_lang, T["idioma_btn"], f_sub, (45, 75, 115), (100, 175, 240))
-            desenhar_botao(tela, b_sfx, T["sfx_on"] if audio.sfx_on else T["sfx_off"], f_sub, (40, 110, 75) if audio.sfx_on else (110, 45, 45))
-            desenhar_botao(tela, b_aud, T["aud_on"] if audio.audio_on else T["aud_off"], f_sub, (40, 110, 75) if audio.audio_on else (110, 45, 45))
-            desenhar_botao(tela, b_back, T["voltar"], f_sub)
-            for ev in eventos:
+            painel.blit(hdr, hdr.get_rect(center=(LM // 2, 95)))
+            b_lang = pygame.Rect(LM // 2 - 165, 175, 330, 68); b_sfx = pygame.Rect(LM // 2 - 165, 265, 330, 68)
+            b_aud = pygame.Rect(LM // 2 - 165, 355, 330, 68); b_back = pygame.Rect(LM // 2 - 165, 455, 330, 68)
+            desenhar_botao(painel, b_lang, T["idioma_btn"], f_sub, (45, 75, 115), (100, 175, 240))
+            desenhar_botao(painel, b_sfx, T["sfx_on"] if audio.sfx_on else T["sfx_off"], f_sub, (40, 110, 75) if audio.sfx_on else (110, 45, 45))
+            desenhar_botao(painel, b_aud, T["aud_on"] if audio.audio_on else T["aud_off"], f_sub, (40, 110, 75) if audio.audio_on else (110, 45, 45))
+            desenhar_botao(painel, b_back, T["voltar"], f_sub)
+            for ev in no_painel(eventos):
                 if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                     if b_lang.collidepoint(ev.pos): idioma = "EN" if idioma == "PT" else "PT"; save_atual["idioma"] = idioma
                     elif b_sfx.collidepoint(ev.pos): audio.sfx_on = not audio.sfx_on; save_atual["sfx"] = audio.sfx_on; audio.tocar("moeda")
@@ -2377,61 +2391,61 @@ def main():
             ap_p = p["ap_pt"] if idioma == "PT" else p["ap_en"]
             ar_p = p["arma_pt"] if idioma == "PT" else p["arma_en"]
             st_txt = T["desbloqueado"] if desbl else T["bloqueado"]
-            tela.blit(f_sub.render(T["sel_pers"], True, (90, 215, 235)), (35, 35))
-            tela.blit(f_sub.render(f"{p['nome']} - {tit_p}", True, (245, 200, 65)), (35, 80))
+            painel.blit(f_sub.render(T["sel_pers"], True, (90, 215, 235)), (35, 35))
+            painel.blit(f_sub.render(f"{p['nome']} - {tit_p}", True, (245, 200, 65)), (35, 80))
             cor_st = (80, 225, 120) if desbl else (235, 80, 80)
-            tela.blit(f_txt.render(f"Status: {st_txt}", True, cor_st), (35, 118))
+            painel.blit(f_txt.render(f"Status: {st_txt}", True, cor_st), (35, 118))
             yi = 152
-            for lap in quebrar_texto(ap_p, f_txt, W - 300):
-                tela.blit(f_txt.render(lap, True, (220, 225, 235)), (35, yi)); yi += 24
-            tela.blit(f_txt.render(ar_p, True, (220, 225, 235)), (35, yi + 4))
-            tela.blit(f_txt.render(f"Vida/HP: {p['vida']}   Vel/Spd: {p['velocidade']} pixels", True, (245, 210, 70)), (35, yi + 34))
-            box = pygame.Rect(W - 240, 40, 190, 175)
-            pygame.draw.rect(tela, (28, 32, 42), box, border_radius=12); pygame.draw.rect(tela, (110, 130, 160), box, 2, border_radius=12)
+            for lap in quebrar_texto(ap_p, f_txt, LM - 300):
+                painel.blit(f_txt.render(lap, True, (220, 225, 235)), (35, yi)); yi += 24
+            painel.blit(f_txt.render(ar_p, True, (220, 225, 235)), (35, yi + 4))
+            painel.blit(f_txt.render(f"Vida/HP: {p['vida']}   Vel/Spd: {p['velocidade']} pixels", True, (245, 210, 70)), (35, yi + 34))
+            box = pygame.Rect(LM - 240, 40, 190, 175)
+            pygame.draw.rect(painel, (28, 32, 42), box, border_radius=12); pygame.draw.rect(painel, (110, 130, 160), box, 2, border_radius=12)
             off_i = int(math.sin(ticks * 0.12) * 4)
             p_art = banco_artes["pers"].get(p["nome"])
             sp_sel = pygame.transform.scale(p_art["dir"], (128, 128)) if p_art else (sp_pixel_sel if p["nome"] == "Croster" else None)
             if sp_sel:
                 if not desbl:
                     sil = sp_sel.copy(); sil.fill((30, 30, 40, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                    tela.blit(sil, sil.get_rect(center=(box.centerx, box.centery - 18)))
+                    painel.blit(sil, sil.get_rect(center=(box.centerx, box.centery - 18)))
                     meta_k = f"meta_{p['nome'].lower()}"
                     if meta_k in T:
                         ym_t = box.bottom - 42
                         for lm in quebrar_texto(T[meta_k], f_peq, box.w - 14):
                             mt = f_peq.render(lm, True, (235, 120, 120))
-                            tela.blit(mt, mt.get_rect(center=(box.centerx, ym_t))); ym_t += 16
+                            painel.blit(mt, mt.get_rect(center=(box.centerx, ym_t))); ym_t += 16
                 else:
-                    tela.blit(sp_sel, sp_sel.get_rect(center=(box.centerx, box.centery + off_i)))
+                    painel.blit(sp_sel, sp_sel.get_rect(center=(box.centerx, box.centery + off_i)))
             else:
-                blq = f_sub.render(T["bloqueado"], True, (180, 80, 80)); tela.blit(blq, blq.get_rect(center=box.center))
+                blq = f_sub.render(T["bloqueado"], True, (180, 80, 80)); painel.blit(blq, blq.get_rect(center=box.center))
             by = max(yi + 80, 300)
-            b_ant = pygame.Rect(35, by, 100, 52); b_ok = pygame.Rect(145, by, W - 290, 52); b_prx = pygame.Rect(W - 135, by, 100, 52)
-            b_vol = pygame.Rect(W // 2 - 85, by + 65, 170, 46)
-            b_modo = pygame.Rect(W // 2 - 155, by + 125, 310, 48)
+            b_ant = pygame.Rect(35, by, 100, 52); b_ok = pygame.Rect(145, by, LM - 290, 52); b_prx = pygame.Rect(LM - 135, by, 100, 52)
+            b_vol = pygame.Rect(LM // 2 - 85, by + 65, 170, 46)
+            b_modo = pygame.Rect(LM // 2 - 155, by + 125, 310, 48)
             txt_btn_ok = T["continuar_run"] if eh_pers_run else (T["confirmar"] if pode_jogar_p else T["bloqueado"])
-            desenhar_botao(tela, b_ant, "< ANT", f_peq)
-            desenhar_botao(tela, b_ok, txt_btn_ok, f_peq, (40, 115, 70) if pode_jogar_p else (70, 70, 80))
-            desenhar_botao(tela, b_prx, "PRÓX >", f_peq)
-            desenhar_botao(tela, b_vol, T["voltar"], f_peq)
-            desenhar_botao(tela, b_modo, T["modo_hist"] if modo_jogo == "HISTORIA" else T["modo_sobr"], f_peq, (55, 45, 85), (165, 120, 235))
+            desenhar_botao(painel, b_ant, "< ANT", f_peq)
+            desenhar_botao(painel, b_ok, txt_btn_ok, f_peq, (40, 115, 70) if pode_jogar_p else (70, 70, 80))
+            desenhar_botao(painel, b_prx, "PRÓX >", f_peq)
+            desenhar_botao(painel, b_vol, T["voltar"], f_peq)
+            desenhar_botao(painel, b_modo, T["modo_hist"] if modo_jogo == "HISTORIA" else T["modo_sobr"], f_peq, (55, 45, 85), (165, 120, 235))
             b_diario = None
             b_seed = None
             if modo_jogo == "SOBREVIVENCIA":
-                b_diario = pygame.Rect(W // 2 - 155, by + 184, 150, 44)
-                b_seed = pygame.Rect(W // 2 + 5, by + 184, 150, 44)
-                desenhar_botao(tela, b_diario, T["diario_on"] if diario_ativo else T["diario_off"], f_peq, (115, 82, 22) if diario_ativo else (40, 46, 62), (245, 205, 65) if diario_ativo else (110, 130, 160))
+                b_diario = pygame.Rect(LM // 2 - 155, by + 184, 150, 44)
+                b_seed = pygame.Rect(LM // 2 + 5, by + 184, 150, 44)
+                desenhar_botao(painel, b_diario, T["diario_on"] if diario_ativo else T["diario_off"], f_peq, (115, 82, 22) if diario_ativo else (40, 46, 62), (245, 205, 65) if diario_ativo else (110, 130, 160))
                 txt_sd = f"{T['seed_lbl']}: {seed_ativa if seed_ativa else 'OFF'}"
-                desenhar_botao(tela, b_seed, txt_sd, f_peq, (35, 78, 95) if seed_ativa else (40, 46, 62), (95, 215, 240) if seed_editando else (110, 130, 160))
+                desenhar_botao(painel, b_seed, txt_sd, f_peq, (35, 78, 95) if seed_ativa else (40, 46, 62), (95, 215, 240) if seed_editando else (110, 130, 160))
                 if diario_ativo or seed_ativa:
                     s_ref_sel = seed_ativa if seed_ativa else gerar_seed_diaria()
                     mod_idx = obter_mod_diario(s_ref_sel)
                     m_lbl = f_peq.render(f"[{s_ref_sel}] {T['mod_diario_' + str(mod_idx)]}", True, (245, 215, 95))
-                    tela.blit(m_lbl, m_lbl.get_rect(center=(W // 2, by + 244)))
+                    painel.blit(m_lbl, m_lbl.get_rect(center=(LM // 2, by + 244)))
             if run_at and not eh_pers_run and desbl:
                 av_r_t = f_peq.render(T["run_em_curso"], True, (235, 145, 75))
-                tela.blit(av_r_t, av_r_t.get_rect(center=(W // 2, by + (266 if modo_jogo == "SOBREVIVENCIA" else 190))))
-            for ev in eventos:
+                painel.blit(av_r_t, av_r_t.get_rect(center=(LM // 2, by + (266 if modo_jogo == "SOBREVIVENCIA" else 190))))
+            for ev in no_painel(eventos):
                 if ev.type == pygame.KEYDOWN and seed_editando and not run_at and modo_jogo == "SOBREVIVENCIA":
                     if ev.key == pygame.K_BACKSPACE: seed_ativa = seed_ativa[:-1]
                     elif ev.key in (pygame.K_RETURN, pygame.K_ESCAPE): seed_editando = False
@@ -2465,10 +2479,10 @@ def main():
                         estado = "JOGO"
 
         elif estado == "TRANSICAO":
-            pygame.draw.rect(tela, (245, 200, 65), (40, H // 2 - 60, W - 80, 4))
+            pygame.draw.rect(painel, (245, 200, 65), (40, H // 2 - 60, LM - 80, 4))
             ta = f_titulo.render(f"ANDAR / FLOOR {andar}", True, (245, 200, 65))
-            tela.blit(ta, ta.get_rect(center=(W // 2, H // 2)))
-            pygame.draw.rect(tela, (245, 200, 65), (40, H // 2 + 60, W - 80, 4))
+            painel.blit(ta, ta.get_rect(center=(LM // 2, H // 2)))
+            pygame.draw.rect(painel, (245, 200, 65), (40, H // 2 + 60, LM - 80, 4))
             mostrar(); time.sleep(1.3); estado = "JOGO"
 
         elif estado == "JOGO":
@@ -2476,8 +2490,8 @@ def main():
                 cutscene_final_t += 1
                 mapa_frames = [0, 0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 7, 7]
                 idx_seq = min(len(mapa_frames) - 1, cutscene_final_t // 24)
-                b_cont_f = desenhar_cutscene_final(tela, W, H, cutscene_final_frames, mapa_frames[idx_seq], cutscene_final_tipo, T, f_sub, f_peq)
-                for ev in eventos:
+                b_cont_f = desenhar_cutscene_final(painel, LM, H, cutscene_final_frames, mapa_frames[idx_seq], cutscene_final_tipo, T, f_sub, f_peq)
+                for ev in no_painel(eventos):
                     if ev.type == pygame.MOUSEBUTTONDOWN and b_cont_f.collidepoint(ev.pos):
                         save_atual["andar"] = 1; salvar_estado_run_completo(False)
                         cutscene_final_tipo = None; estado = "HUB"
@@ -2485,7 +2499,7 @@ def main():
 
             if cutscene_boss_t > 0 and bosses_ativos:
                 cutscene_boss_t -= 1
-                desenhar_cutscene_boss(tela, W, H, bosses_ativos[0], save_atual["personagem"], banco_artes, sp_costas, idioma, f_titulo, f_sub)
+                desenhar_cutscene_boss(painel, LM, H, bosses_ativos[0], save_atual["personagem"], banco_artes, sp_costas, idioma, f_titulo, f_sub)
                 for ev in eventos:
                     if ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.KEYDOWN): cutscene_boss_t = 0
                 mostrar(); clock.tick(60); continue
@@ -2757,16 +2771,13 @@ def main():
                     if dl < d_min: d_min, alvo_perto = dl, lt
 
             ix_id = 0 if idioma == "PT" else 1
-            st_box = pygame.Rect((W - view_w) // 2, 8, view_w, 26)
-            pygame.draw.rect(tela, (24, 28, 38), st_box, border_radius=6); pygame.draw.rect(tela, (110, 130, 160), st_box, 1, border_radius=6)
-            msg_st, cor_mst = T["status_item"], (130, 140, 160)
+            ix_id = 0 if idioma == "PT" else 1
+            msg_st, cor_mst = "", (245, 225, 165)
             if alvo_perto and alvo_perto["tipo"] in ("item", "colar"):
                 dd = alvo_perto["dado"]; msg_st = dd["enigma"][ix_id]; cor_mst = (245, 225, 165)
                 if alvo_perto["tipo"] == "item" and st["contagem"].get("visionario", 0) > 0:
                     msg_st = f"[{T['rar_' + dd['rar']]}] {msg_st}"; cor_mst = RARIDADES[dd["rar"]]["cor"]
             elif st["msg_temp_t"] > 0: msg_st, cor_mst = st["msg_temp"], (245, 200, 65)
-            ms_s = f_peq.render(msg_st[:52], True, cor_mst); tela.blit(ms_s, ms_s.get_rect(center=st_box.center))
-
             aliados_vivos = [i for i in inimigos if i.get("aliado")]
             esp_bloq_kael = (st["tem_grimorio"] and len(aliados_vivos) > 0)
             btn_esp = pygame.Rect(j_dir_c[0] - 74, 270, 148, 42)
@@ -3430,6 +3441,17 @@ def main():
                 pygame.draw.circle(tela, (90, 185, 235) if lbl_j == "ANDAR" else (235, 95, 85), (int(knob_c[0]), int(knob_c[1])), 32)
                 lj = f_peq.render(lbl_j, True, (170, 180, 195)); tela.blit(lj, lj.get_rect(center=(base_c[0], base_c[1] + j_raio + 16)))
 
+            if msg_st:
+                linhas_m = quebrar_texto(msg_st, f_sub, view_w - 60)[:3]
+                alt_m = 24 + 34 * len(linhas_m)
+                cx_box = (W - view_w) // 2
+                caixa_m = pygame.Rect(cx_box + 14, H - alt_m - 18, view_w - 28, alt_m)
+                pygame.draw.rect(tela, (12, 14, 22), caixa_m, border_radius=12)
+                pygame.draw.rect(tela, (235, 185, 50), caixa_m, 3, border_radius=12)
+                for k_m, linha_m in enumerate(linhas_m):
+                    ms_s = f_sub.render(linha_m, True, cor_mst)
+                    tela.blit(ms_s, ms_s.get_rect(center=(caixa_m.centerx, caixa_m.top + 29 + 34 * k_m)))
+
             btn_fechar_eid = desenhar_eid_v4(tela, W, H, st["itens_objs"], idioma, T, f_txt, f_peq, banco_artes) if (eid_aberto and not pausado and not game_over) else None
             for ev in eventos:
                 av_r = (ev.type == pygame.KEYDOWN and ev.key == pygame.K_r) or (ev.type == pygame.MOUSEBUTTONDOWN and br.collidepoint(ev.pos))
@@ -3442,33 +3464,33 @@ def main():
 
             if game_over:
                 ov = pygame.Surface((W, H), pygame.SRCALPHA); ov.fill((12, 8, 6, 225)); tela.blit(ov, (0, 0))
-                perg = pygame.Rect(38, 120, W - 76, 520)
-                pygame.draw.rect(tela, (215, 188, 135), perg, border_radius=16); pygame.draw.rect(tela, (110, 72, 34), perg, 5, border_radius=16)
-                go_t = f_sub.render(T["gameover"], True, (65, 25, 18)); tela.blit(go_t, go_t.get_rect(center=(W // 2, perg.top + 38)))
-                mp_lbl = f_peq.render(T["morto_por"], True, (90, 45, 25)); tela.blit(mp_lbl, mp_lbl.get_rect(center=(W // 2, perg.top + 95)))
+                perg = pygame.Rect(38, 120, LM - 76, 520)
+                pygame.draw.rect(painel, (215, 188, 135), perg, border_radius=16); pygame.draw.rect(painel, (110, 72, 34), perg, 5, border_radius=16)
+                go_t = f_sub.render(T["gameover"], True, (65, 25, 18)); painel.blit(go_t, go_t.get_rect(center=(LM // 2, perg.top + 38)))
+                mp_lbl = f_peq.render(T["morto_por"], True, (90, 45, 25)); painel.blit(mp_lbl, mp_lbl.get_rect(center=(LM // 2, perg.top + 95)))
                 i_ass = banco_artes["ini"].get(causa_morte_id) or banco_artes["boss"].get(causa_morte_id)
                 est_ass = i_ass["est"] if i_ass else []
                 sp_ass_raw = est_ass[0] if est_ass else sprites_ini.get(causa_morte_id, sprites_ini["chaos"])
                 sp_assassino = pygame.transform.scale(sp_ass_raw, (72, 72))
-                tela.blit(sp_assassino, sp_assassino.get_rect(center=(W // 2, perg.top + 163)))
-                nm_lbl = f_sub.render(causa_morte_nome, True, (150, 28, 28)); tela.blit(nm_lbl, nm_lbl.get_rect(center=(W // 2, perg.top + 232)))
-                st_lbl = f_txt.render(f"Andar/Floor: {andar}   |   Ouro/Gold: {st['ouro']}", True, (55, 35, 20)); tela.blit(st_lbl, st_lbl.get_rect(center=(W // 2, perg.top + 275)))
-                b_go = pygame.Rect(W // 2 - 135, perg.bottom - 80, 270, 58); desenhar_botao(tela, b_go, T["sair_hub"], f_sub, (120, 45, 35), (65, 25, 18))
+                painel.blit(sp_assassino, sp_assassino.get_rect(center=(LM // 2, perg.top + 163)))
+                nm_lbl = f_sub.render(causa_morte_nome, True, (150, 28, 28)); painel.blit(nm_lbl, nm_lbl.get_rect(center=(LM // 2, perg.top + 232)))
+                st_lbl = f_txt.render(f"Andar/Floor: {andar}   |   Ouro/Gold: {st['ouro']}", True, (55, 35, 20)); painel.blit(st_lbl, st_lbl.get_rect(center=(LM // 2, perg.top + 275)))
+                b_go = pygame.Rect(LM // 2 - 135, perg.bottom - 80, 270, 58); desenhar_botao(painel, b_go, T["sair_hub"], f_sub, (120, 45, 35), (65, 25, 18))
 
-                for ev in eventos:
+                for ev in no_painel(eventos):
                     if ev.type == pygame.MOUSEBUTTONDOWN and b_go.collidepoint(ev.pos):
                         save_atual["andar"] = 1; save_atual["runs"] = save_atual.get("runs", 1) + 1
                         salvar_estado_run_completo(False); game_over = False; estado = "HUB"
             elif pausado:
                 overlay = pygame.Surface((W, H), pygame.SRCALPHA); overlay.fill((10, 12, 18, 210)); tela.blit(overlay, (0, 0))
-                box_p = pygame.Rect(40, 200, W - 80, 390)
-                pygame.draw.rect(tela, (28, 32, 44), box_p, border_radius=14); pygame.draw.rect(tela, (235, 185, 50), box_p, 2, border_radius=14)
-                tp_lbl = f_sub.render(T["pausa"], True, (245, 200, 65)); tela.blit(tp_lbl, tp_lbl.get_rect(center=(W // 2, 235)))
-                b_ret = pygame.Rect(65, 270, W - 130, 58); b_res = pygame.Rect(65, 342, W - 130, 58); b_hub = pygame.Rect(65, 414, W - 130, 58)
-                desenhar_botao(tela, b_ret, T["retomar"], f_sub, (40, 115, 70), (90, 210, 130))
-                desenhar_botao(tela, b_res, T["reiniciar"], f_sub, (125, 45, 45), (220, 95, 95))
-                desenhar_botao(tela, b_hub, T["sair_hub"], f_sub)
-                for ev in eventos:
+                box_p = pygame.Rect(40, 200, LM - 80, 390)
+                pygame.draw.rect(painel, (28, 32, 44), box_p, border_radius=14); pygame.draw.rect(painel, (235, 185, 50), box_p, 2, border_radius=14)
+                tp_lbl = f_sub.render(T["pausa"], True, (245, 200, 65)); painel.blit(tp_lbl, tp_lbl.get_rect(center=(LM // 2, 235)))
+                b_ret = pygame.Rect(65, 270, LM - 130, 58); b_res = pygame.Rect(65, 342, LM - 130, 58); b_hub = pygame.Rect(65, 414, LM - 130, 58)
+                desenhar_botao(painel, b_ret, T["retomar"], f_sub, (40, 115, 70), (90, 210, 130))
+                desenhar_botao(painel, b_res, T["reiniciar"], f_sub, (125, 45, 45), (220, 95, 95))
+                desenhar_botao(painel, b_hub, T["sair_hub"], f_sub)
+                for ev in no_painel(eventos):
                     if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                         if b_ret.collidepoint(ev.pos): pausado = False
                         elif b_res.collidepoint(ev.pos):
