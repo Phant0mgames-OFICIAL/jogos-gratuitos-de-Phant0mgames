@@ -76,6 +76,7 @@ jobs:
           for ARQ in arm64-v8a armeabi-v7a; do
             mkdir -p "so/$ARQ"
             unzip -p "$APK" "lib/$ARQ/libpybundle.so" | tar -xz -C "so/$ARQ"
+            chmod -R u+rwX "so/$ARQ"
             SO=$(find "so/$ARQ" -name 'surface*.so' | head -n 1)
             test -n "$SO"
             if nm -D --undefined-only "$SO" | grep -i alphablit; then
