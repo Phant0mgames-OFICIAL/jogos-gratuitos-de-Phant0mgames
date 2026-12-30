@@ -3322,7 +3322,7 @@ def main():
                 pygame.draw.circle(tela, cor_tp, (int(ox + tp["x"]), int(oy + tp["y"])), int(tp.get("raio", 5)))
 
             for r_el in raios[:]:
-                desenhar_raio(tela, [(ox + x_r, oy + y_r) for x_r, y_r in r_el["pontos"]], banco_artes["objs"].get("raio"), int(TILE * 0.8), ticks)
+                desenhar_raio(tela, [(ox + x_r, oy + y_r) for x_r, y_r in r_el["pontos"]], banco_artes["objs"].get("raio"), int(TILE * 1.0), ticks)
                 if not pausado and not game_over and not eid_aberto:
                     r_el["t"] -= 1
                     if r_el["t"] <= 0: raios.remove(r_el)
