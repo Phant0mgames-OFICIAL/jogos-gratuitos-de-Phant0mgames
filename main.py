@@ -8,6 +8,63 @@ PASTA_SONS = os.path.join(DADOS_DIR, "sons_os")
 CHAVE_SAVE = b"OS_THE_CHEST_PHANT0M_2026_LOCK"
 IMAGENS_EMBUTIDAS = {}
 
+# --- Diagnóstico: mostra na tela onde o jogo parou, caso ele feche ---
+ARQUIVO_ETAPA = os.path.join(DADOS_DIR, "ultima_etapa.txt")
+
+def mostrar_aviso(titulo, texto, esperar=True):
+    tela = pygame.display.get_surface()
+    if tela is None:
+        pygame.display.init()
+        tela = pygame.display.set_mode((0, 0))
+    W, H = tela.get_size()
+    tela.fill((20, 10, 30))
+    try:
+        pygame.font.init()
+        fonte = pygame.font.Font(None, max(22, W // 24))
+        passo = max(20, W // 32)
+        linhas = [titulo, ""]
+        for bruta in str(texto).splitlines():
+            linhas += [bruta[i:i + 48] for i in range(0, len(bruta), 48)] or [""]
+        for i, linha in enumerate(linhas[:2] + linhas[2:][-28:]):
+            tela.blit(fonte.render(linha, True, (255, 230, 120)), (16, H // 10 + i * passo))
+    except Exception:
+        tela.fill((150, 0, 0))
+    pygame.display.flip()
+    fim = time.time() + (60 if esperar else 0)
+    while time.time() < fim:
+        if any(e.type in (pygame.QUIT, pygame.MOUSEBUTTONDOWN) for e in pygame.event.get()):
+            break
+        time.sleep(0.05)
+
+def etapa(nome):
+    try:
+        with open(ARQUIVO_ETAPA, "w", encoding="utf-8") as f:
+            f.write(nome)
+    except OSError:
+        pass
+    if nome != "pronto" and pygame.display.get_surface() is not None:
+        pygame.event.pump()
+        mostrar_aviso("Carregando...", nome, esperar=False)
+
+def avisar_fechamento_anterior():
+    try:
+        with open(ARQUIVO_ETAPA, encoding="utf-8") as f:
+            ultima = f.read()
+    except OSError:
+        return
+    if ultima and ultima != "pronto":
+        pygame.event.clear()
+        mostrar_aviso("O jogo fechou da ultima vez.", "Parou em: " + ultima + "\nTire um print e toque na tela.")
+
+def _ao_dar_erro(tipo, valor, rastro):
+    import traceback
+    texto = "".join(traceback.format_exception(tipo, valor, rastro))
+    print(texto, file=sys.stderr)
+    if "ANDROID_PRIVATE" in os.environ:
+        mostrar_aviso("ERRO - tire um print desta tela", texto)
+
+sys.excepthook = _ao_dar_erro
+
 def encontrar_pasta_imagens():
     cands = [
         os.path.join(BASE_DIR, "Imagens OS_thechest"),
@@ -273,6 +330,7 @@ ALIASES_IMGS = {
 }
 
 def _carregar_img_limpa(nome_arq, cortar_topo=True):
+    etapa(nome_arq)
     base_nomes = [nome_arq] + ALIASES_IMGS.get(nome_arq.lower(), [])
     nomes = []
     for bn in base_nomes:
@@ -1730,7 +1788,10 @@ def main():
     tela = pygame.display.set_mode((W, H))
     pygame.display.set_caption("O S (THE CHEST) - v7.1 / 1.1")
     clock = pygame.time.Clock()
+    avisar_fechamento_anterior()
+    etapa("audio")
     audio = SistemaAudio()
+    etapa("fontes")
 
     f_titulo = pygame.font.SysFont("arial", max(32, W // 14), bold=True)
     f_sub = pygame.font.SysFont("arial", max(20, W // 24), bold=True)
@@ -1739,6 +1800,7 @@ def main():
     TILE = max(26, min(W // 15, H // 23))
     banco_artes = carregar_banco_artes_v7(TILE, W, H)
     sp_dir, sp_esq, sp_costas = carregar_sprite_croster_2x2(TILE)
+    etapa("sprites dos inimigos")
     sprites_ini = gerar_sprites_inimigos(TILE)
     sprites_ini["snake_boss"] = sprites_ini["speok"]
     sp_pixel_sel = criar_surface_pixel_croster(max(5, W // 105))
@@ -1748,6 +1810,8 @@ def main():
     pausado, confirmando_reset, game_over, eid_aberto = False, False, False, False
     modo_jogo = "HISTORIA"
     best_aba, best_pag = "INI", 0
+    ticks_prontos = 0
+    etapa("primeira tela")
     diario_ativo = False
     seed_ativa = ""
     seed_editando = False
@@ -3222,6 +3286,8 @@ def main():
                             salvar_estado_run_completo(True); pausado = False; estado = "HUB"
 
         pygame.display.flip()
+        if ticks_prontos == 0:
+            etapa("pronto"); ticks_prontos = 1
         clock.tick(60)
 
 main()
