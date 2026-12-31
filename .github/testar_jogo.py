@@ -38,7 +38,7 @@ gerar_original = jogo["gerar_andar"]
 def gerar_andar(num, tipo_especial=None):
     salas, layouts, secreta = gerar_original(num, tipo_especial)
     salas[(1, 0)] = "NORMAL"; layouts[(1, 0)] = "NORMAL"
-    if os.environ.get("ALCAPAO"):  # começa numa sala de Boss já vencida
+    if os.environ.get("ALCAPAO") or os.environ.get("KRAKEN"):  # começa numa sala de Boss já vencida
         salas[(0, 0)] = "BOSS"
     estado["andares"].append(num)
     return salas, layouts, None
@@ -58,7 +58,7 @@ def preparar(pos, tipo, w, h, dados, contagem):
         for it in jogo["ITENS_CAT"]:
             if it["id"] != "livro_kael": contagem[it["id"]] = 3
     sala = preparar_original(pos, tipo, w, h, dados, contagem)
-    if pos == (0, 0) and not sala["loot"] and not os.environ.get("ALCAPAO"):  # um item no chão, para aparecer a frase
+    if pos == (0, 0) and not sala["loot"] and not (os.environ.get("ALCAPAO") or os.environ.get("KRAKEN")):  # um item no chão, para aparecer a frase
         sala["loot"].append({"tipo": "item", "x": w // 2 + 0.5, "y": h // 2 + 0.5, "preco": 0, "dado": jogo["ITENS_CAT"][0]})
     return sala
 raio_original = jogo["raio_em_cadeia"]
@@ -72,6 +72,18 @@ def aplicar(*a, **k):
     estado["pegos"] += 1
     return aplicar_original(*a, **k)
 jogo.update(aplicar_item_v4=aplicar)
+if os.environ.get("KRAKEN"):  # sala inicial vira a arena do andar 5 ou 10
+    andar_k = int(os.environ["KRAKEN"])
+    mapa_original, boss_original = jogo["criar_mapa_sala"], jogo["sortear_boss_andar"]
+    preparar_atual = jogo["preparar_sala_v4"]
+    def preparar_k(pos, *a, **k):
+        limpas = sys._getframe(1).f_locals.get("salas_limpas")
+        if limpas is not None: limpas.discard(pos)
+        return preparar_atual(pos, *a, **k)
+    jogo.update(
+        preparar_sala_v4=preparar_k,
+        criar_mapa_sala=lambda t, l, p, andar=1, modo="": mapa_original(t, l, p, andar_k, "HISTORIA"),
+        sortear_boss_andar=lambda andar, modo, usados: boss_original(andar_k, "HISTORIA", usados))
 jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
 
 folha = pygame.Surface((100, 80), pygame.SRCALPHA)
@@ -110,7 +122,12 @@ def flip():
         pos = (int((W - lateral) * RW / W), int(349 * RH / H))
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=True))
     if q == 42: dedo(pygame.FINGERUP, 9, W - lateral, 349)
-    if os.environ.get("ALCAPAO"):
+    if os.environ.get("KRAKEN"):
+        if q == 200: foto("kraken" + os.environ["KRAKEN"])
+        if q == 230:
+            print("OK: tela arena do Kraken", flush=True)
+            os._exit(0)
+    elif os.environ.get("ALCAPAO"):
         if q == 39: foto("alcapao")
         if q == 60:
             ok = estado["andares"][-1:] == [2]

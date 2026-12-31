@@ -524,6 +524,16 @@ def carregar_banco_artes_v7(tile_size, W, H):
 
     sp_corte_v = _carregar_corte_vanne((int(tile_size * 3.2), int(tile_size * 2.0)))
     if sp_corte_v: banco["objs"]["corte_vanne"] = sp_corte_v
+    img_vd = _carregar_img_limpa("vendedor.jpg", cortar_topo=False)
+    if img_vd:  # esquerda: andares 1-5; direita: andares 6-10
+        meio_v = img_vd.get_width() // 2
+        vendedores = []
+        for x_v in (0, meio_v):
+            parte = img_vd.subsurface(pygame.Rect(x_v, 0, meio_v, img_vd.get_height())).copy()
+            parte = parte.subsurface(parte.get_bounding_rect(min_alpha=100)).copy()
+            alt_v = int(tile_size * 1.8)
+            vendedores.append(pygame.transform.smoothscale(parte, (parte.get_width() * alt_v // parte.get_height(), alt_v)))
+        banco["objs"]["vendedor"] = vendedores
     img_alc = _carregar_img_limpa("alcapao.jpg", cortar_topo=False)
     if img_alc:  # metade esquerda: fechado; metade direita: aberto
         meio = img_alc.get_width() // 2
@@ -882,13 +892,17 @@ def gerar_andar(num, tipo_especial=None):
             secreta_info = {"origem": orig_s, "dir": dir_s, "pos": pos_sec, "aberta": False}
     return salas, layouts, secreta_info
 
-def criar_mapa_sala(tipo, layout, portais, andar=1):
+def criar_mapa_sala(tipo, layout, portais, andar=1, modo="HISTORIA"):
+    # Arena do Kraken (história, andares 5 e 10): plataforma sem paredes e Boss do lado de fora
+    arena = tipo == "BOSS" and modo == "HISTORIA" and andar in (5, 10)
+    if arena: layout = "NORMAL"
     w, h = (25, 19) if layout == "GIGANTE" else ((23, 17) if layout in ["GRANDE", "L"] else (17, 13))
     paredes, portas, pedras, buracos = set(), {}, set(), set()
-    sem_parede_topo = (tipo == "BOSS" and andar in (5, 10))
+    if arena: w, h = 13, 9
+    sem_parede_topo = arena  # na arena a borda existe só para colisão, não é desenhada
     for y in range(h):
         for x in range(w):
-            if (y == 0 and not sem_parede_topo) or y == h - 1 or x == 0 or x == w - 1 or (layout == "L" and x >= w // 2 + 2 and y <= h // 2 - 1):
+            if y == 0 or y == h - 1 or x == 0 or x == w - 1 or (layout == "L" and x >= w // 2 + 2 and y <= h // 2 - 1):
                 paredes.add((x, y))
     if layout == "L":
         for x in range(w // 2 + 2, w): paredes.add((x, h // 2))
@@ -1806,17 +1820,17 @@ def atualizar_boss_v7(boss, p_cx, p_cy, lado_p, w_s, h_s, TILE, st, tiros_in, co
                         inimigos.append({"id": "snake_boss", "nome": bn, "x": float(random.randint(2, w_s - 3)), "y": float(random.randint(2, h_s - 3)), "hp": 2, "max_hp": 2, "vel": 2.4, "voa": False, "timer": 40, "estado": "normal", "dir_x": 1.0, "dir_y": 0.0, "inflado": 0, "invisivel": 0, "veneno": 0, "aliado": False, "atk_anim": 0, "andando": False})
 
     elif bid == "kraken_t":
-        boss["x"], boss["y"] = w_s * 0.5, 0.3
+        boss["x"], boss["y"] = w_s * (0.35 if p_cx < w_s * 0.5 else 0.65), 0.4  # acerta o tentáculo do seu lado
         if boss["timer"] <= 0:
             boss["timer"] = 80
             for _ in range(4):
                 cocos.append({"x": random.uniform(2.0, w_s - 2.0), "y": random.uniform(2.5, h_s - 2.0), "tempo": 75, "bn": bn, "oid": bid, "dano": 1})
             for tx_k in [w_s * 0.35, w_s * 0.65]:
                 a = math.atan2(p_cy - 0.5, p_cx - tx_k)
-                tiros_in.append({"x": tx_k * TILE, "y": 0.6 * TILE, "vx": math.cos(a) * 4.8, "vy": math.sin(a) * 4.8, "tipo": "fogo_azul", "dist": 0, "oid": bid, "onome": bn})
+                tiros_in.append({"x": tx_k * TILE, "y": 1.2 * TILE, "vx": math.cos(a) * 4.8, "vy": math.sin(a) * 4.8, "tipo": "fogo_azul", "dist": 0, "oid": bid, "onome": bn})
 
     elif bid == "kraken_full":
-        boss["x"], boss["y"] = w_s * 0.5, 0.2
+        boss["x"], boss["y"] = w_s * 0.5, 0.4
         pct_hp = boss["hp"] / max(1.0, boss["max_hp"])
 
         invocados_vivos = [i for i in inimigos if i.get("invocado_kraken")]
@@ -1848,7 +1862,7 @@ def atualizar_boss_v7(boss, p_cx, p_cy, lado_p, w_s, h_s, TILE, st, tiros_in, co
                 ang_k = math.atan2(p_cy - 0.5, p_cx - boss["x"])
                 for k_i in [-2, -1, 0, 1, 2]:
                     a = ang_k + k_i * 0.22
-                    tiros_in.append({"x": boss["x"] * TILE, "y": 0.8 * TILE, "vx": math.cos(a) * 5.2, "vy": math.sin(a) * 5.2, "tipo": "tinta", "dist": 0, "oid": bid, "onome": bn})
+                    tiros_in.append({"x": boss["x"] * TILE, "y": 1.2 * TILE, "vx": math.cos(a) * 5.2, "vy": math.sin(a) * 5.2, "tipo": "tinta", "dist": 0, "oid": bid, "onome": bn})
 
         if boss["varrida_t"] > 0:
             boss["varrida_t"] -= 1
@@ -2092,7 +2106,7 @@ def main():
         portais = [d for d, (dx, dy) in [("N",(0,-1)),("S",(0,1)),("O",(-1,0)),("L",(1,0))]
                    if (at[0]+dx, at[1]+dy) in salas and (salas[(at[0]+dx, at[1]+dy)] != "SECRETA" or (secreta_info and secreta_info["aberta"]))]
         t_sala = salas[at]
-        w_s, h_s, paredes, portas, pedras, buracos, sem_parede_topo = criar_mapa_sala(t_sala, layouts[at], portais, andar)
+        w_s, h_s, paredes, portas, pedras, buracos, sem_parede_topo = criar_mapa_sala(t_sala, layouts[at], portais, andar, modo_jogo)
         preparar_sala_v4(at, t_sala, w_s, h_s, salas_dados, st["contagem"])
         raios.clear(); explosoes.clear(); tiros_player.clear(); tiros_inimigos.clear(); cocos_alvos.clear(); gosmas.clear(); st["foco_tipo"].clear()
         st["ancora_puxao"] = None; st["ancora_mov_acum"] = 0.0; st["ancora_ang_ult"] = None
@@ -2258,7 +2272,7 @@ def main():
         if copias <= 0: return
         alvos = [(i, (i["x"] + 0.5) * TILE, (i["y"] + 0.5) * TILE) for i in inimigos
                  if i is not atingido and i["hp"] > 0 and not i.get("aliado") and not (i["id"] == "jester" and i["estado"] == "caixao")]
-        alvos += [(b, b["x"] * TILE, (1.1 * TILE) if b["id"] in ("kraken_full", "kraken_t") else b["y"] * TILE)
+        alvos += [(b, b["x"] * TILE, b["y"] * TILE)
                   for b in bosses_ativos if b is not atingido and b["hp"] > 0 and not b.get("invul")]
         cadeia = raio_em_cadeia(copias, (x, y), alvos, TILE * 6)
         for alvo, _, _ in cadeia:
@@ -2656,6 +2670,8 @@ def main():
             sw, sh = w_s * TILE, h_s * TILE
             cam_x = max(0, min(sw - view_w, (px + TILE) - view_w // 2))
             cam_y = max(0, min(sh - view_h, (py + TILE) - view_h // 2))
+            if sem_parede_topo:
+                cam_x, cam_y = (sw - view_w) // 2, -int(TILE * 2.4)
             ox, oy = vx_box - cam_x, vy_box - cam_y
             tat = salas[at]
             dark_abismo = andar >= 6 or rota_especial == "CULPA"
@@ -2665,11 +2681,17 @@ def main():
             clip_ant = tela.get_clip()
             tela.set_clip(pygame.Rect(vx_box, vy_box, view_w, view_h))
             if sem_parede_topo:
-                pygame.draw.rect(tela, (8, 12, 22), (ox, oy - TILE * 2, sw, TILE * 3))
+                pygame.draw.rect(tela, (6, 10, 24), (vx_box, vy_box, view_w, view_h))  # mar em volta
+                for k_m in range(14):
+                    x_m = vx_box + (k_m * 97 + ticks // 3) % view_w
+                    y_m = vy_box + (k_m * 53) % view_h
+                    pygame.draw.line(tela, (20, 40, 70), (x_m, y_m), (x_m + TILE // 2, y_m), 2)
+                pygame.draw.rect(tela, (20, 14, 30), (ox + TILE - 4, oy + TILE - 4, sw - 2 * TILE + 8, sh - 2 * TILE + 14))
             for yt in range(h_s):
                 for xt in range(w_s):
                     rt = pygame.Rect(ox + xt * TILE, oy + yt * TILE, TILE, TILE)
                     if (xt, yt) in portas: pygame.draw.rect(tela, (190, 45, 45) if sala_trancada else (65, 195, 225), rt)
+                    elif (xt, yt) in paredes and sem_parede_topo: continue
                     elif (xt, yt) in paredes: pygame.draw.rect(tela, cp, rt); pygame.draw.rect(tela, (20, 16, 28) if dark_abismo else (30, 32, 40), rt, 1)
                     elif (xt, yt) in buracos: pygame.draw.rect(tela, (6, 5, 10) if dark_abismo else (10, 11, 15), rt); pygame.draw.rect(tela, (25, 28, 35), rt, 1)
                     else:
@@ -2689,7 +2711,8 @@ def main():
                         pygame.draw.rect(ov_v, (235, 35, 35, 95), (faixa_seg, 0, sw - faixa_seg, sh))
                     else:
                         pygame.draw.rect(ov_v, (235, 35, 35, 95), (0, 0, sw - faixa_seg, sh))
-                    tela.blit(ov_v, (ox, oy))
+                    if sem_parede_topo: tela.blit(ov_v, (ox + TILE, oy + TILE), pygame.Rect(TILE, TILE, sw - 2 * TILE, sh - 2 * TILE))
+                    else: tela.blit(ov_v, (ox, oy))
                 elif b_kr["id"] == "medusa" and b_kr.get("estado") == "olhar":
                     ov_m = pygame.Surface((sw, sh), pygame.SRCALPHA)
                     ym_cut = int(b_kr["y"] * TILE)
@@ -2715,8 +2738,13 @@ def main():
                 else: pygame.draw.rect(tela, (125, 85, 42) if sd_at["bau_aberto"] else (240, 195, 45), rb, border_radius=5)
             elif tat == "LOJA" or (tat == "SECRETA" and sd_at.get("sub_secreta") == "LOJA_SECRETA"):
                 mx_l, my_l = int(ox + (w_s // 2 + 0.5) * TILE), int(oy + (h_s // 2 - 1.2) * TILE)
-                pygame.draw.circle(tela, (145, 85, 200), (mx_l, my_l), int(TILE * 0.55))
-                pygame.draw.circle(tela, (245, 240, 230), (mx_l, my_l - 4), int(TILE * 0.32))
+                sp_vd = banco_artes["objs"].get("vendedor")
+                if sp_vd:
+                    img_v = sp_vd[0 if (andar - 1) % 10 < 5 else 1]
+                    tela.blit(img_v, img_v.get_rect(center=(mx_l, my_l)))
+                else:
+                    pygame.draw.circle(tela, (145, 85, 200), (mx_l, my_l), int(TILE * 0.55))
+                    pygame.draw.circle(tela, (245, 240, 230), (mx_l, my_l - 4), int(TILE * 0.32))
                 rf = sd_at.get("refil")
                 if rf:
                     rx_f, ry_f = int(ox + rf["x"] * TILE), int(oy + rf["y"] * TILE)
@@ -3168,7 +3196,7 @@ def main():
                                         disparar_espinhos_baiacu(ini, TILE, tiros_inimigos, audio)
                             for b_a in bosses_ativos:
                                 if b_a.get("invul"): continue
-                                by_hit = (1.1 * TILE) if b_a["id"] in ("kraken_full", "kraken_t") else (b_a["y"] * TILE)
+                                by_hit = b_a["y"] * TILE
                                 dx_v, dy_v = b_a["x"] * TILE - (px + TILE), by_hit - (py + TILE)
                                 if math.hypot(dx_v, dy_v) <= alcance_v + TILE * 0.9 and abs((math.atan2(dy_v, dx_v) - ang_t + math.pi) % (2 * math.pi) - math.pi) <= 1.25:
                                     n_prata = st["contagem"].get("bala_prata", 0); mult_b = min(2.5, 1.25 + 0.25 * n_prata) if n_prata else 1.0
@@ -3219,7 +3247,7 @@ def main():
                                 alvos_h.append(((ini["x"] + 0.5) * TILE, (ini["y"] + 0.5) * TILE))
                         for b_a in bosses_ativos:
                             if not b_a.get("invul"):
-                                by_h = (1.1 * TILE) if b_a["id"] in ("kraken_full", "kraken_t") else (b_a["y"] * TILE)
+                                by_h = b_a["y"] * TILE
                                 alvos_h.append((b_a["x"] * TILE, by_h))
                         if alvos_h:
                             ax_h, ay_h = min(alvos_h, key=lambda p_h: math.hypot(p_h[0] - tp["x"], p_h[1] - tp["y"]))
@@ -3257,8 +3285,8 @@ def main():
                     acertou_b = False
                     for b_a in bosses_ativos:
                         if id(b_a) in tp["hits"] or b_a.get("invul"): continue
-                        raio_hit_b = TILE * (1.55 if b_a["id"] == "kraken_full" else 1.45 * b_a.get("escala", 1.0))
-                        by_hit = (1.1 * TILE) if b_a["id"] in ("kraken_full", "kraken_t") else (b_a["y"] * TILE)
+                        raio_hit_b = TILE * (2.2 if b_a["id"] == "kraken_full" else 1.45 * b_a.get("escala", 1.0))
+                        by_hit = b_a["y"] * TILE
                         if math.hypot(tp["x"] - b_a["x"] * TILE, tp["y"] - by_hit) < raio_hit_b + tp.get("raio", 5):
                             tp["hits"].add(id(b_a))
                             n_prata = st["contagem"].get("bala_prata", 0); mult_b = min(2.5, 1.25 + 0.25 * n_prata) if n_prata else 1.0
@@ -3336,21 +3364,21 @@ def main():
                     lista_kr = b_kr["est"] if b_kr else []
                     bob_k = int(math.sin(ticks * 0.08) * 6)
                     if b_at["id"] == "kraken_full":
-                        pos_head = (int(ox + (w_s * 0.5) * TILE), int(oy + 0.55 * TILE + bob_k))
+                        pos_head = (int(ox + (w_s * 0.5) * TILE), int(oy - 0.5 * TILE + bob_k))
                         sp_h = (b_kr["ani"][(ticks // 14) % len(b_kr["ani"])] if (b_kr and b_kr["ani"] and b_at["rajadas_rest"] > 0) else (lista_kr[0] if lista_kr else None))
                         if sp_h: tela.blit(sp_h, sp_h.get_rect(center=pos_head))
                         else: pygame.draw.circle(tela, b_at["cor"], pos_head, int(TILE * 1.8))
                         sp_t1 = lista_kr[1] if len(lista_kr) > 1 else None
                         for tx_off in [w_s * 0.25, w_s * 0.75]:
-                            pt1 = (int(ox + tx_off * TILE), int(oy + 0.75 * TILE - bob_k))
+                            pt1 = (int(ox + tx_off * TILE), int(oy - 0.2 * TILE - bob_k))
                             if sp_t1: tela.blit(sp_t1, sp_t1.get_rect(center=pt1))
                     else:
                         sp_rise = lista_kr[0] if len(lista_kr) > 0 else None
                         sp_curl = lista_kr[1] if len(lista_kr) > 1 else sp_rise
                         for kx_f in [w_s * 0.35, w_s * 0.65]:
-                            pos_k = (int(ox + kx_f * TILE), int(oy + 0.65 * TILE + bob_k))
+                            pos_k = (int(ox + kx_f * TILE), int(oy - 0.3 * TILE + bob_k))
                             if sp_rise: tela.blit(sp_rise, sp_rise.get_rect(center=pos_k))
-                        for side_idx, kx_l in enumerate([1.6, w_s - 1.6]):
+                        for side_idx, kx_l in enumerate([0.3, w_s - 0.3]):
                             pos_l = (int(ox + kx_l * TILE), int(oy + (h_s * 0.5) * TILE - bob_k))
                             if sp_curl:
                                 sp_c_use = pygame.transform.flip(sp_curl, True, False) if side_idx == 1 else sp_curl
