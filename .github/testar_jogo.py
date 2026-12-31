@@ -72,6 +72,20 @@ def aplicar(*a, **k):
     estado["pegos"] += 1
     return aplicar_original(*a, **k)
 jogo.update(aplicar_item_v4=aplicar)
+if os.environ.get("DRAGAO"):
+    B = next(x for x in jogo["BOSSES_CAT"] if x["id"] == "dragao")
+    boss_d = jogo["criar_instancia_boss"](B, 7)
+    tiros_d, vistos = [], []
+    class Som:
+        def tocar(self, *a): pass
+    for i in range(1500):
+        if i == 1000: boss_d["hp"] = boss_d["max_hp"] * 0.2
+        jogo["atualizar_boss_v7"](boss_d, 4.0, 4.0, 40, 17, 13, 40, {}, tiros_d, [], [], Som(), lambda *a: None, "PT", 7)
+        if not vistos or vistos[-1] != boss_d["estado"]: vistos.append(boss_d["estado"])
+    faltou = {"alinhar", "correr", "centro", "ondas", "furia"} - set(vistos)
+    if faltou or not tiros_d or boss_d["invul"]:
+        print("ERRO: dragão", faltou, len(tiros_d), vistos, flush=True); os._exit(1)
+    print("OK: tela dragão fez os 3 ataques", flush=True); os._exit(0)
 if os.environ.get("KRAKEN"):  # sala inicial vira a arena do andar 5 ou 10
     andar_k = int(os.environ["KRAKEN"])
     mapa_original, boss_original = jogo["criar_mapa_sala"], jogo["sortear_boss_andar"]

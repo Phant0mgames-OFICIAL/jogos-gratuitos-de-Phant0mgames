@@ -1767,27 +1767,50 @@ def atualizar_boss_v7(boss, p_cx, p_cy, lado_p, w_s, h_s, TILE, st, tiros_in, co
                     tiros_in.append({"x": boss["x"] * TILE, "y": boss["y"] * TILE, "vx": math.cos(a) * 4.6, "vy": math.sin(a) * 4.6, "tipo": "fogo", "dist": 0, "oid": bid, "onome": bn})
 
     elif bid == "dragao":
-        if boss["estado"] == "idle" and boss["timer"] <= 0:
-            r_at = random.randint(0, 2)
-            if r_at == 0:
-                boss["estado"] = "salto"; boss["timer"] = 90; boss["invul"] = True; boss["alvo_x"], boss["alvo_y"] = p_cx, p_cy
-            elif r_at == 1:
-                boss["timer"] = 90
-                for k in range(-2, 3):
+        e = boss["estado"]
+        cx_s, cy_s = w_s // 2 + 0.5, h_s // 2 + 0.5
+        if e != "furia" and boss["hp"] <= boss["max_hp"] * 0.25:  # 3º ataque: fúria final
+            e = boss["estado"] = "furia"; boss["timer"] = 50; boss["invul"] = False; audio.tocar("explosao")
+
+        if e == "idle":
+            if boss["timer"] <= 0:
+                boss["estado"] = "alinhar"; boss["timer"] = 40; boss["sub"] = 0
+        elif e == "alinhar":  # aparece na esquerda, na altura do jogador, e avisa antes de correr
+            boss["x"] = 2.0
+            if boss["timer"] > 14: boss["y"] = max(2.0, min(h_s - 2.0, p_cy))
+            if boss["timer"] <= 0:
+                boss["estado"] = "correr"; audio.tocar("explosao")
+        elif e == "correr":  # 1º ataque: atravessa a sala da esquerda para a direita
+            boss["x"] += 0.22
+            if boss["x"] >= w_s - 2.0:
+                boss["x"] = w_s - 2.0; boss["sub"] += 1
+                if boss["sub"] < 3: boss["estado"] = "alinhar"; boss["timer"] = 40
+                else: boss["estado"] = "centro"; boss["timer"] = 45; boss["invul"] = True
+        elif e == "centro":  # vai para o meio, já invencível
+            boss["x"] += (cx_s - boss["x"]) * 0.12; boss["y"] += (cy_s - boss["y"]) * 0.12
+            if boss["timer"] <= 0:
+                boss["x"], boss["y"] = cx_s, cy_s
+                boss["estado"] = "ondas"; boss["timer"] = 1; boss["sub"] = 0
+        elif e == "ondas":  # 2º ataque: ondas alternadas
+            if boss["timer"] <= 0:
+                if boss["sub"] >= 8:
+                    boss["estado"] = "idle"; boss["timer"] = 60; boss["invul"] = False
+                else:
+                    passo = 2 * math.pi / 14
+                    # onda par mira no jogador; a ímpar cobre os vãos: parado, sempre leva tiro
+                    if boss["sub"] % 2 == 0: boss["ang_onda"] = math.atan2(dy, dx)
+                    base = boss["ang_onda"] + (passo / 2 if boss["sub"] % 2 else 0.0)
+                    for k in range(14):
+                        a = base + k * passo
+                        tiros_in.append({"x": boss["x"] * TILE, "y": boss["y"] * TILE, "vx": math.cos(a) * 3.6, "vy": math.sin(a) * 3.6, "tipo": "fogo_azul", "dist": 0, "oid": bid, "onome": bn})
+                    boss["sub"] += 1; boss["timer"] = 30; audio.tocar("tiro")
+        elif e == "furia":  # persegue devagar e solta rajadas triplas
+            boss["x"] += (dx / dist) * 0.022; boss["y"] += (dy / dist) * 0.022
+            if boss["timer"] <= 0:
+                boss["timer"] = 75; audio.tocar("tiro")
+                for k in (-1, 0, 1):
                     a = math.atan2(dy, dx) + k * 0.24
-                    tiros_in.append({"x": boss["x"] * TILE, "y": boss["y"] * TILE, "vx": math.cos(a) * 5.4, "vy": math.sin(a) * 5.4, "tipo": "fogo_azul", "dist": 0, "oid": bid, "onome": bn})
-            else:
-                boss["timer"] = 105
-                for _ in range(5):
-                    cocos.append({"x": random.uniform(2.0, w_s - 2.0), "y": random.uniform(2.0, h_s - 2.0), "tempo": 80, "bn": bn, "oid": bid, "dano": 1})
-        elif boss["estado"] == "salto":
-            if boss["timer"] > 30:
-                boss["alvo_x"] = max(2.2, min(w_s - 2.2, p_cx))
-                boss["alvo_y"] = max(2.2, min(h_s - 2.2, p_cy))
-            elif boss["timer"] <= 0:
-                boss["x"], boss["y"] = boss["alvo_x"], boss["alvo_y"]
-                boss["invul"] = False; boss["estado"] = "idle"; boss["timer"] = 85; audio.tocar("explosao")
-                if math.hypot(p_cx - boss["x"], p_cy - boss["y"]) < 2.2 * esc_b: tomar_dano(2, bid, bn)
+                    tiros_in.append({"x": boss["x"] * TILE, "y": boss["y"] * TILE, "vx": math.cos(a) * 5.0, "vy": math.sin(a) * 5.0, "tipo": "fogo_azul", "dist": 0, "oid": bid, "onome": bn})
 
     elif bid == "medusa":
         cobras_vivas = [i for i in inimigos if i["id"] == "snake_boss"]
@@ -1878,7 +1901,7 @@ def atualizar_boss_v7(boss, p_cx, p_cy, lado_p, w_s, h_s, TILE, st, tiros_in, co
                 boss["zona_segura"] = random.choice(["ESQ", "DIR"])
                 boss["varrida_t"] = 75; boss["timer"] = 145
 
-    if dist < 1.25 * esc_b and bid not in ("medusa", "kraken_t", "kraken_full") and not boss.get("invul"):
+    if dist < 1.25 * esc_b and bid not in ("medusa", "kraken_t", "kraken_full") and not boss.get("invul") and boss.get("estado") != "alinhar":
         tomar_dano(1, bid, bn)
 
 def atualizar_boss_culpa(bc, p_cx, p_cy, w_s, h_s, TILE, st, tiros_in, inimigos, audio, tomar_dano, idioma):
@@ -3355,6 +3378,9 @@ def main():
             for idx_b, b_at in enumerate(bosses_ativos):
                 if b_at.get("estado") == "aviso_charge":
                     pygame.draw.line(tela, (235, 55, 55), (int(ox + b_at["x"] * TILE), int(oy + b_at["y"] * TILE)), (int(ox + b_at["alvo_x"] * TILE), int(oy + b_at["alvo_y"] * TILE)), 4)
+                elif b_at["id"] == "dragao" and b_at.get("estado") == "alinhar" and ticks % 10 < 6:
+                    y_av = int(oy + b_at["y"] * TILE)
+                    pygame.draw.line(tela, (235, 55, 55), (ox + TILE, y_av), (ox + (w_s - 1) * TILE, y_av), 4)
                 elif b_at.get("estado") == "salto":
                     ax_s, ay_s = int(ox + b_at["alvo_x"] * TILE), int(oy + b_at["alvo_y"] * TILE)
                     pygame.draw.line(tela, (235, 50, 50), (ax_s - 14, ay_s - 14), (ax_s + 14, ay_s + 14), 4)
@@ -3399,7 +3425,7 @@ def main():
                             sp_b_at = banco_artes["boss"]["dragao_atk"]
                         if b_at.get("escala", 1.0) > 1.0:
                             sp_b_at = pygame.transform.scale(sp_b_at, (int(sp_b_at.get_width() * 1.45), int(sp_b_at.get_height() * 1.45)))
-                        if (px + TILE) < b_at["x"] * TILE: sp_b_at = pygame.transform.flip(sp_b_at, True, False)
+                        if (px + TILE) < b_at["x"] * TILE and not (b_at["id"] == "dragao" and b_at["estado"] in ("alinhar", "correr")): sp_b_at = pygame.transform.flip(sp_b_at, True, False)
                         tela.blit(sp_b_at, sp_b_at.get_rect(center=(bx_p, by_p)))
                     else:
                         pygame.draw.circle(tela, b_at["cor"], (bx_p, by_p), int(TILE * 1.45 * b_at.get("escala", 1.0)))
