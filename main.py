@@ -633,6 +633,9 @@ def carregar_banco_artes_v7(tile_size, W, H):
     q_col = _extrair_quadros_sheet(_carregar_img_limpa("colar.jpg", cortar_topo=False), 2, 2, tam_ic)
     for idx_c, cid in enumerate(["polvora_conc", "bussola_comb", "pederneira", "dente_tubarao"]):
         if idx_c < len(q_col) and q_col[idx_c]: banco["colares"][cid] = q_col[idx_c]
+    for cid, arq_c in [("amuleto_mares", "colar_mares.jpg"), ("olho_abismo", "colar_abismo.jpg")]:
+        q_c1 = _extrair_quadros_sheet(_carregar_img_limpa(arq_c, cortar_topo=False), 1, 1, tam_ic)
+        if any(q_c1): banco["colares"][cid] = q_c1[0]
 
     q_bau = _extrair_quadros_sheet(_carregar_img_limpa("bau.jpg"), 2, 1, (int(tile_size * 1.35), int(tile_size * 1.35)))
     if any(q_bau): banco["objs"]["bau"] = q_bau
