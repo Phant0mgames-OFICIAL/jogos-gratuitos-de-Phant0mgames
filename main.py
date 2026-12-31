@@ -121,7 +121,7 @@ TEXTOS = {
         "sel_pers": "SELEÇÃO DE PERSONAGEM", "confirmar": "CONFIRMAR", "continuar_run": "CONTINUAR",
         "bloqueado": "BLOQUEADO", "desbloqueado": "DESBLOQUEADO", "run_em_curso": "RUN ATIVA EM OUTRO PIRATA",
         "pausa": "PAUSA", "retomar": "CONTINUAR", "reiniciar": "REINICIAR RUN", "sair_hub": "MENU DO SAVE",
-        "conf_reiniciar": "ENCERRAR RUN E VOLTAR?", "sim": "SIM", "nao": "NÃO", "andar_mais": "ANDAR + [R]", "camara": "CÂMARA",
+        "conf_reiniciar": "ENCERRAR RUN E VOLTAR?", "sim": "SIM", "nao": "NÃO", "descer": "DESCER", "av_alcapao": "Um alçapão se abriu no centro da sala!", "camara": "CÂMARA",
         "av_inicio": "Explore 60% para liberar o Chefe.", "av_trancada": "Porta trancada! Explore 60%",
         "av_luta": "Derrote os inimigos para abrir as portas!", "av_limpa": "Câmara limpa! Portas abertas.",
         "av_item": "Sala de Item! Baú dourado no centro.", "av_boss": "Sala do Chefe! Toque em [R] para descer.",
@@ -164,7 +164,7 @@ TEXTOS = {
         "sel_pers": "CHARACTER SELECT", "confirmar": "CONFIRM", "continuar_run": "CONTINUE",
         "bloqueado": "LOCKED", "desbloqueado": "UNLOCKED", "run_em_curso": "ACTIVE RUN ON ANOTHER PIRATE",
         "pausa": "PAUSE", "retomar": "RESUME", "reiniciar": "RESTART RUN", "sair_hub": "SAVE MENU",
-        "conf_reiniciar": "END RUN AND RETURN?", "sim": "YES", "nao": "NO", "andar_mais": "FLOOR + [R]", "camara": "CHAMBER",
+        "conf_reiniciar": "END RUN AND RETURN?", "sim": "YES", "nao": "NO", "descer": "GO DOWN", "av_alcapao": "A trapdoor opened in the middle of the room!", "camara": "CHAMBER",
         "av_inicio": "Explore 60% to unlock the Boss.", "av_trancada": "Door locked! Explore 60%",
         "av_luta": "Defeat all enemies to unlock doors!", "av_limpa": "Chamber cleared! Doors open.",
         "av_item": "Item Room! A golden chest shines inside.", "av_boss": "Boss Room! Tap [R] to descend.",
@@ -200,10 +200,10 @@ TEXTOS = {
 
 RARIDADES = {
     "comum": {"peso": 10.0, "cor": (200, 200, 200), "bau": True},
-    "incomum": {"peso": 6.0, "cor": (80, 210, 120), "bau": True},
-    "raro": {"peso": 3.2, "cor": (80, 160, 255), "bau": True},
-    "lendario": {"peso": 1.3, "cor": (245, 195, 50), "bau": True},
-    "secreta": {"peso": 0.45, "cor": (210, 80, 255), "bau": False}
+    "incomum": {"peso": 5.0, "cor": (80, 210, 120), "bau": True},
+    "raro": {"peso": 1.8, "cor": (80, 160, 255), "bau": True},
+    "lendario": {"peso": 0.5, "cor": (245, 195, 50), "bau": True},
+    "secreta": {"peso": 0.15, "cor": (210, 80, 255), "bau": False}
 }
 
 COLARES_CAT = [
@@ -524,6 +524,9 @@ def carregar_banco_artes_v7(tile_size, W, H):
 
     sp_corte_v = _carregar_corte_vanne((int(tile_size * 3.2), int(tile_size * 2.0)))
     if sp_corte_v: banco["objs"]["corte_vanne"] = sp_corte_v
+    img_alc = _carregar_img_limpa("alcapao.jpg", cortar_topo=False)
+    if img_alc:
+        banco["objs"]["alcapao"] = pygame.transform.smoothscale(img_alc, (int(tile_size * 1.8), int(tile_size * 1.8)))
     img_raio = _carregar_img_limpa("raio.jpg", cortar_topo=False)
     if img_raio: banco["objs"]["raio"] = separar_frames_raio(img_raio)
     q_refil = _extrair_quadros_sheet(_carregar_img_limpa("refil.jpg"), 2, 1, (int(tile_size * 1.4), int(tile_size * 1.4)))
@@ -1461,10 +1464,12 @@ def executar_interacao_v4(alvo, sd, p_gx, p_gy, st, audio, T, save_atual, slot_a
                 rf["quebrada"] = True; rf["exp_t"] = 22; audio.tocar("explosao")
         return
     if alvo["tipo"] == "bau_rush":
+        if alvo["ref"]["aberto"]: return
         alvo["ref"]["aberto"] = True; audio.tocar("porta")
         sd["loot"].append({"tipo": "item", "x": alvo["x"], "y": alvo["y"] + 0.9, "dado": sortear_item_v4(st["contagem"], True), "preco": 0})
         return
     if alvo["tipo"] == "bau":
+        if sd["bau_aberto"]: return
         sd["bau_aberto"] = True; audio.tocar("porta")
         r = random.random(); bx, by = alvo["x"], alvo["y"] + 1.1
         if r < 0.01:
@@ -1483,6 +1488,7 @@ def executar_interacao_v4(alvo, sd, p_gx, p_gy, st, audio, T, save_atual, slot_a
         audio.tocar("porta")
         if alvo in sd["loot"]: sd["loot"].remove(alvo)
         return
+    if alvo not in sd["loot"]: return  # já foi pego
     preco = alvo.get("preco", 0)
     if preco > 0 and st["ouro"] < preco: audio.tocar("dano"); return
     if alvo["tipo"] == "coracao" and st["vida_meios"] >= st["max_cor"] * 2: return
@@ -1529,7 +1535,7 @@ def atualizar_inimigos_v7(inimigos, p_cx, p_cy, w_s, h_s, paredes, pedras, burac
             ini["veneno"] -= 1
             if ini["veneno"] % 30 == 0: ini["hp"] -= max(0.5, st["dano"] * 0.5) * (1.0 + 0.5 * max(0, st["contagem"].get("veneno", 0) - 1))
         if ini["hp"] <= 0:
-            audio.tocar("morte"); st["ouro"] += 1
+            audio.tocar("morte")
             if not ini.get("aliado"):
                 st["mortos_recentes"].append({"id": ini["id"], "nome": ini["nome"], "max_hp": ini["max_hp"], "vel": ini["vel"], "voa": ini["voa"]})
                 if len(st["mortos_recentes"]) > 3: st["mortos_recentes"].pop(0)
@@ -1931,6 +1937,7 @@ def main():
     esp_finger = None
     esp_press_t = 0
     esp_usou_finger = False
+    quer_descer = False
     rota_especial = None
     bosses_usados = set()
     bosses_ativos = []
@@ -2555,6 +2562,10 @@ def main():
 
                 elif salas[at] == "BOSS":
                     st["ouro"] += 5; audio.tocar("moeda")
+                    if not (modo_jogo == "HISTORIA" and andar >= 10):  # no último andar vem o baú final
+                        salas_dados[at]["loot"].append({"tipo": "item", "x": w_s // 2 + 0.5, "y": h_s // 2 - 1.3, "dado": sortear_item_v4(st["contagem"], False), "preco": 0})
+                        if rota_especial is None:
+                            st["msg_temp"] = T["av_alcapao"]; st["msg_temp_t"] = 180
                     if andar >= 6 and st["dano_no_andar"] == 0:
                         desbloquear_personagem_save("Vanne", save_atual, slot_atual, st, T)
                     if modo_jogo == "HISTORIA" and andar >= 10:
@@ -2701,6 +2712,22 @@ def main():
                 if sp_baus: tela.blit(sp_baus[0], sp_baus[0].get_rect(center=(bx_f, by_f)))
                 else: pygame.draw.rect(tela, (245, 205, 55), (bx_f - 18, by_f - 18, 36, 36), border_radius=6)
 
+            tem_alcapao = (salas[at] == "BOSS" and boss_ok and not sala_trancada and rota_especial is None
+                           and (modo_jogo == "SOBREVIVENCIA" or andar < 10))
+            if tem_alcapao:
+                ax, ay = int(ox + (w_s // 2 + 0.5) * TILE), int(oy + (h_s // 2 + 0.5) * TILE)
+                sp_alc = banco_artes["objs"].get("alcapao")
+                if sp_alc: tela.blit(sp_alc, sp_alc.get_rect(center=(ax, ay)))
+                else:  # desenho provisório até a imagem alcapao.png existir
+                    lado_a = int(TILE * 1.6)
+                    r_alc = pygame.Rect(ax - lado_a // 2, ay - lado_a // 2, lado_a, lado_a)
+                    pygame.draw.rect(tela, (105, 70, 40), r_alc, border_radius=6)
+                    pygame.draw.rect(tela, (20, 14, 10), r_alc.inflate(-12, -12))
+                    for k_a in range(1, 4):
+                        y_a = r_alc.top + 6 + k_a * (lado_a - 12) // 4
+                        pygame.draw.line(tela, (105, 70, 40), (r_alc.left + 8, y_a), (r_alc.right - 9, y_a), 4)
+                    pygame.draw.rect(tela, (235, 185, 50), r_alc, 3, border_radius=6)
+
             for lt in sd_at["loot"]:
                 lt["x"], lt["y"] = expulsar_de_buraco(lt["x"], lt["y"], w_s, h_s, paredes, pedras, buracos)
                 lx, ly = int(ox + lt["x"] * TILE), int(oy + lt["y"] * TILE)
@@ -2769,6 +2796,8 @@ def main():
                 for lt in sd_at["loot"]:
                     dl = math.hypot(p_gx - lt["x"], p_gy - lt["y"])
                     if dl < d_min: d_min, alvo_perto = dl, lt
+            if not alvo_perto and tem_alcapao and math.hypot(p_gx - (w_s // 2 + 0.5), p_gy - (h_s // 2 + 0.5)) < 1.5:
+                alvo_perto = {"tipo": "alcapao", "preco": 0}
 
             ix_id = 0 if idioma == "PT" else 1
             ix_id = 0 if idioma == "PT" else 1
@@ -2793,11 +2822,9 @@ def main():
             if alvo_perto:
                 pr_l = alvo_perto.get("preco", 0)
                 if alvo_perto["tipo"] == "refil": txt_e = f"{T['reroll']} ({pr_l}G)"
+                elif alvo_perto["tipo"] == "alcapao": txt_e = T["descer"]
                 else: txt_e = f"{T['comprar']} ({pr_l}G)" if pr_l > 0 else T["interagir"]
                 desenhar_botao(tela, btn_e, txt_e, f_peq, (40, 115, 70), (235, 185, 50))
-            br = pygame.Rect(j_dir_c[0] - 75, 385, 150, 44)
-            pode_descer = boss_ok and not sala_trancada and rota_especial is None and (modo_jogo == "SOBREVIVENCIA" or andar < 10)
-            if pode_descer: desenhar_botao(tela, br, T["andar_mais"], f_peq, (40, 125, 70), (95, 225, 135))
 
             def _calcular_angulo_especial():
                 if joy_dir_pos:
@@ -2846,12 +2873,14 @@ def main():
                 st["carga_esp"] = 0.0; audio.tocar("explosao"); salvar_estado_run_completo(True)
 
             def disparar_interacao():
-                nonlocal cutscene_final_tipo, cutscene_final_t, cutscene_final_frames
+                nonlocal cutscene_final_tipo, cutscene_final_t, cutscene_final_frames, quer_descer
                 if not alvo_perto: return
                 if alvo_perto["tipo"] == "bau_final":
                     cutscene_final_tipo = "NORMAL"; cutscene_final_t = 0
                     cutscene_final_frames = banco_artes["cuts"].get(save_atual["personagem"], [])
                     audio.tocar("porta"); return
+                if alvo_perto["tipo"] == "alcapao":
+                    quer_descer = True; return
                 executar_interacao_v4(alvo_perto, sd_at, p_gx, p_gy, st, audio, T, save_atual, slot_atual)
                 salvar_estado_run_completo(True)
 
@@ -2876,7 +2905,8 @@ def main():
                         st["seg_esp"] = False
                         if esp_ok:
                             ativar_especial_personagem(st["esp_mira_ang"])
-                elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not esp_usou_finger:
+                # No celular cada toque também gera um clique "falso" (ev.touch); ignorar para não agir 2 vezes
+                elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not esp_usou_finger and not getattr(ev, "touch", False):
                     if btn_e.collidepoint(ev.pos): disparar_interacao()
                     elif btn_esp.collidepoint(ev.pos) and esp_ok and not st["seg_esp"]:
                         esp_press_t = ticks
@@ -2928,7 +2958,7 @@ def main():
 
                     if dedos:
                         for fid, pos_f in dedos.items():
-                            if btn_esp.collidepoint(pos_f) or btn_e.collidepoint(pos_f) or (pode_descer and br.collidepoint(pos_f)): continue
+                            if btn_esp.collidepoint(pos_f) or btn_e.collidepoint(pos_f): continue
                             if finger_esq is None and fid != finger_dir and pos_f[0] < W * 0.45 and math.hypot(pos_f[0] - j_esq_c[0], pos_f[1] - j_esq_c[1]) <= j_raio * 2.2:
                                 finger_esq = fid
                             elif finger_dir is None and fid != finger_esq and pos_f[0] > W * 0.55 and math.hypot(pos_f[0] - j_dir_c[0], pos_f[1] - j_dir_c[1]) <= j_raio * 2.2:
@@ -2943,7 +2973,7 @@ def main():
                             if dist_c > 12: atirar_vec = (math.cos(ang), math.sin(ang))
                     else:
                         mp, mpos = pygame.mouse.get_pressed(), para_tela(pygame.mouse.get_pos())
-                        if mp[0] and not btn_esp.collidepoint(mpos) and not btn_e.collidepoint(mpos) and not (pode_descer and br.collidepoint(mpos)):
+                        if mp[0] and not btn_esp.collidepoint(mpos) and not btn_e.collidepoint(mpos):
                             de, dd = math.hypot(mpos[0] - j_esq_c[0], mpos[1] - j_esq_c[1]), math.hypot(mpos[0] - j_dir_c[0], mpos[1] - j_dir_c[1])
                             if mpos[0] < W * 0.45 and de <= j_raio * 2.2:
                                 ang = math.atan2(mpos[1] - j_esq_c[1], mpos[0] - j_esq_c[0]); dist_c = min(j_raio, de)
@@ -3453,11 +3483,13 @@ def main():
                     tela.blit(ms_s, ms_s.get_rect(center=(caixa_m.centerx, caixa_m.top + 29 + 34 * k_m)))
 
             btn_fechar_eid = desenhar_eid_v4(tela, W, H, st["itens_objs"], idioma, T, f_txt, f_peq, banco_artes) if (eid_aberto and not pausado and not game_over) else None
-            for ev in eventos:
-                av_r = (ev.type == pygame.KEYDOWN and ev.key == pygame.K_r) or (ev.type == pygame.MOUSEBUTTONDOWN and br.collidepoint(ev.pos))
-                if av_r and pode_descer and not pausado and not game_over:
+            if quer_descer:
+                quer_descer = False
+                if not pausado and not game_over:
+                    audio.tocar("porta")
                     andar += 1; save_atual["andar"] = andar; iniciar_andar(andar); estado = "TRANSICAO"
-                elif ev.type == pygame.MOUSEBUTTONDOWN:
+            for ev in eventos:
+                if ev.type == pygame.MOUSEBUTTONDOWN:
                     if btn_fechar_eid and btn_fechar_eid.collidepoint(ev.pos): eid_aberto = False
                     elif btn_pausa.collidepoint(ev.pos) and not game_over: pausado = True; confirmando_reset = False; eid_aberto = False
                     elif btn_eid.collidepoint(ev.pos) and not game_over and not pausado: eid_aberto = not eid_aberto

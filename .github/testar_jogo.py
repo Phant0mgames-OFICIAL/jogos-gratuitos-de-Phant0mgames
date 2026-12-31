@@ -32,12 +32,15 @@ H = 720
 W = max(960, int(round(H * RW / RH)))
 TILE = max(26, min((W - 500) // 13, (H - 72) // 11))
 lateral = max(105, (W - 13 * TILE) // 4)
-estado = {"q": 0, "sala": None, "raio": None, "saltos": 0}
+estado = {"q": 0, "sala": None, "raio": None, "saltos": 0, "andares": [], "pegos": 0}
 
 gerar_original = jogo["gerar_andar"]
 def gerar_andar(num, tipo_especial=None):
     salas, layouts, secreta = gerar_original(num, tipo_especial)
     salas[(1, 0)] = "NORMAL"; layouts[(1, 0)] = "NORMAL"
+    if os.environ.get("ALCAPAO"):  # começa numa sala de Boss já vencida
+        salas[(0, 0)] = "BOSS"
+    estado["andares"].append(num)
     return salas, layouts, None
 spawn_original = jogo["spawnar_inimigos_sala"]
 def spawnar(*a, **k):
@@ -55,7 +58,7 @@ def preparar(pos, tipo, w, h, dados, contagem):
         for it in jogo["ITENS_CAT"]:
             if it["id"] != "livro_kael": contagem[it["id"]] = 3
     sala = preparar_original(pos, tipo, w, h, dados, contagem)
-    if pos == (0, 0) and not sala["loot"]:  # um item no chão, para aparecer a frase
+    if pos == (0, 0) and not sala["loot"] and not os.environ.get("ALCAPAO"):  # um item no chão, para aparecer a frase
         sala["loot"].append({"tipo": "item", "x": w // 2 + 0.5, "y": h // 2 + 0.5, "preco": 0, "dado": jogo["ITENS_CAT"][0]})
     return sala
 raio_original = jogo["raio_em_cadeia"]
@@ -64,6 +67,11 @@ def raio(*a, **k):
     if cadeia and estado["raio"] is None:
         estado["raio"], estado["saltos"] = estado["q"], len(cadeia)
     return cadeia
+aplicar_original = jogo["aplicar_item_v4"]
+def aplicar(*a, **k):
+    estado["pegos"] += 1
+    return aplicar_original(*a, **k)
+jogo.update(aplicar_item_v4=aplicar)
 jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
 
 folha = pygame.Surface((100, 80), pygame.SRCALPHA)
@@ -96,6 +104,21 @@ def flip():
     q = estado["q"]
     if q in fotos: foto(fotos[q])
     if q in cliques: clicar(*cliques[q])
+    # toque no botão INTERAGIR como no Android: um toque + o clique "falso" junto
+    if q == 40:
+        dedo(pygame.FINGERDOWN, 9, W - lateral, 349)
+        pos = (int((W - lateral) * RW / W), int(349 * RH / H))
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=True))
+    if q == 42: dedo(pygame.FINGERUP, 9, W - lateral, 349)
+    if os.environ.get("ALCAPAO"):
+        if q == 39: foto("alcapao")
+        if q == 60:
+            ok = estado["andares"][-1:] == [2]
+            print(("OK: tela alçapão levou ao andar 2" if ok else f"ERRO: andares gerados {estado['andares']}"), flush=True)
+            os._exit(0 if ok else 1)
+    elif q == 45 and estado["pegos"] != 1:
+        print(f"ERRO: um toque pegou o item {estado['pegos']} vezes", flush=True)
+        os._exit(1)
     if q == 50: dedo(pygame.FINGERDOWN, 1, lateral + 70, H - 140)
     if estado["sala"] == q - 1:
         dedo(pygame.FINGERUP, 1, lateral + 70, H - 140)
