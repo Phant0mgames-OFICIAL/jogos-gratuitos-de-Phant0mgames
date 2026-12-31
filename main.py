@@ -525,8 +525,14 @@ def carregar_banco_artes_v7(tile_size, W, H):
     sp_corte_v = _carregar_corte_vanne((int(tile_size * 3.2), int(tile_size * 2.0)))
     if sp_corte_v: banco["objs"]["corte_vanne"] = sp_corte_v
     img_alc = _carregar_img_limpa("alcapao.jpg", cortar_topo=False)
-    if img_alc:
-        banco["objs"]["alcapao"] = pygame.transform.smoothscale(img_alc, (int(tile_size * 1.8), int(tile_size * 1.8)))
+    if img_alc:  # metade esquerda: fechado; metade direita: aberto
+        meio = img_alc.get_width() // 2
+        quadros_a = []
+        for x_a in (0, meio):
+            parte = img_alc.subsurface(pygame.Rect(x_a, 0, meio, img_alc.get_height())).copy()
+            quadros_a.append(parte.subsurface(parte.get_bounding_rect(min_alpha=100)).copy())
+        escala_a = tile_size * 1.8 / quadros_a[0].get_width()  # mesma escala nos dois
+        banco["objs"]["alcapao"] = [pygame.transform.smoothscale(q, (int(q.get_width() * escala_a), int(q.get_height() * escala_a))) for q in quadros_a]
     img_raio = _carregar_img_limpa("raio.jpg", cortar_topo=False)
     if img_raio: banco["objs"]["raio"] = separar_frames_raio(img_raio)
     q_refil = _extrair_quadros_sheet(_carregar_img_limpa("refil.jpg"), 2, 1, (int(tile_size * 1.4), int(tile_size * 1.4)))
@@ -2720,7 +2726,13 @@ def main():
             if tem_alcapao:
                 ax, ay = int(ox + (w_s // 2 + 0.5) * TILE), int(oy + (h_s // 2 + 0.5) * TILE)
                 sp_alc = banco_artes["objs"].get("alcapao")
-                if sp_alc: tela.blit(sp_alc, sp_alc.get_rect(center=(ax, ay)))
+                if sp_alc:
+                    # abre quando o jogador chega perto; a moldura fica no mesmo lugar
+                    fechado, aberto = sp_alc
+                    r_fec = fechado.get_rect(center=(ax, ay))
+                    if math.hypot((px + TILE) / TILE - (w_s // 2 + 0.5), (py + TILE) / TILE - (h_s // 2 + 0.5)) < 1.5:
+                        tela.blit(aberto, aberto.get_rect(bottomleft=r_fec.bottomleft))
+                    else: tela.blit(fechado, r_fec)
                 else:  # desenho provisório até a imagem alcapao.png existir
                     lado_a = int(TILE * 1.6)
                     r_alc = pygame.Rect(ax - lado_a // 2, ay - lado_a // 2, lado_a, lado_a)
