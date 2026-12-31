@@ -533,6 +533,11 @@ def carregar_banco_artes_v7(tile_size, W, H):
             quadros_a.append(parte.subsurface(parte.get_bounding_rect(min_alpha=100)).copy())
         escala_a = tile_size * 1.8 / quadros_a[0].get_width()  # mesma escala nos dois
         banco["objs"]["alcapao"] = [pygame.transform.smoothscale(q, (int(q.get_width() * escala_a), int(q.get_height() * escala_a))) for q in quadros_a]
+    img_sab = _carregar_img_limpa("sabre.jpg", cortar_topo=False)
+    if img_sab:
+        sab = img_sab.subsurface(img_sab.get_bounding_rect(min_alpha=100)).copy()
+        alt_s = int(tile_size * 1.0)
+        banco["objs"]["sabre"] = pygame.transform.smoothscale(sab, (max(1, sab.get_width() * alt_s // sab.get_height()), alt_s))
     img_raio = _carregar_img_limpa("raio.jpg", cortar_topo=False)
     if img_raio: banco["objs"]["raio"] = separar_frames_raio(img_raio)
     q_refil = _extrair_quadros_sheet(_carregar_img_limpa("refil.jpg"), 2, 1, (int(tile_size * 1.4), int(tile_size * 1.4)))
@@ -3390,6 +3395,11 @@ def main():
             if st["sabres_t"] > 0:
                 for sx, sy in posicoes_sabres(st["contagem"]["coroa_sabres"], ticks, px + TILE, py + TILE, TILE):
                     dx_s, dy_s = sx - (px + TILE), sy - (py + TILE)
+                    sp_sab = banco_artes["objs"].get("sabre")
+                    if sp_sab:  # gira a espada para a ponta ficar para fora
+                        img_s = pygame.transform.rotate(sp_sab, math.degrees(math.atan2(-dx_s, -dy_s)))
+                        tela.blit(img_s, img_s.get_rect(center=(ox + sx, oy + sy)))
+                        continue
                     pygame.draw.line(tela, (215, 225, 240), (ox + sx - dx_s * 0.22, oy + sy - dy_s * 0.22), (ox + sx + dx_s * 0.18, oy + sy + dy_s * 0.18), 5)
 
             def desenhar_corrente_entre(x1, y1, x2, y2):
