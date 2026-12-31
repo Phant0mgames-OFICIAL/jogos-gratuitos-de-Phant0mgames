@@ -141,6 +141,7 @@ def flip():
         if q == 230:
             print("OK: tela arena do Kraken", flush=True)
             os._exit(0)
+        return  # fica parado na arena até a foto
     elif os.environ.get("ALCAPAO"):
         if q == 39: foto("alcapao")
         if q == 60:
@@ -163,7 +164,7 @@ def flip():
     if estado["raio"] == q - 24: clicar(W - 77, 38)  # pausa
     if estado["raio"] == q - 30:
         foto("pausa")
-        print(f"OK: tela {RW}x{RH}, raio saltou em {estado['saltos']} inimigos")
+        print(f"OK: tela {RW}x{RH}, raio saltou em {estado['saltos']} inimigos", flush=True)
         os._exit(0)
     if q > 1500:
         foto("falha")
