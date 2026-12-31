@@ -86,6 +86,7 @@ if os.environ.get("DRAGAO"):
     if faltou or not tiros_d or boss_d["invul"]:
         print("ERRO: dragão", faltou, len(tiros_d), vistos, flush=True); os._exit(1)
     print("OK: tela dragão fez os 3 ataques", flush=True); os._exit(0)
+jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
 if os.environ.get("KRAKEN"):  # sala inicial vira a arena do andar 5 ou 10
     andar_k = int(os.environ["KRAKEN"])
     mapa_original, boss_original = jogo["criar_mapa_sala"], jogo["sortear_boss_andar"]
@@ -93,12 +94,12 @@ if os.environ.get("KRAKEN"):  # sala inicial vira a arena do andar 5 ou 10
     def preparar_k(pos, *a, **k):
         limpas = sys._getframe(1).f_locals.get("salas_limpas")
         if limpas is not None: limpas.discard(pos)
+        estado["arena"] = limpas is not None
         return preparar_atual(pos, *a, **k)
     jogo.update(
         preparar_sala_v4=preparar_k,
         criar_mapa_sala=lambda t, l, p, andar=1, modo="": mapa_original(t, l, p, andar_k, "HISTORIA"),
         sortear_boss_andar=lambda andar, modo, usados: boss_original(andar_k, "HISTORIA", usados))
-jogo.update(gerar_andar=gerar_andar, spawnar_inimigos_sala=spawnar, preparar_sala_v4=preparar, raio_em_cadeia=raio)
 
 folha = pygame.Surface((100, 80), pygame.SRCALPHA)
 folha.fill((255, 255, 255, 255), (10, 10, 60, 8)); folha.fill((255, 255, 255, 255), (20, 55, 70, 8))
@@ -137,6 +138,8 @@ def flip():
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=True))
     if q == 42: dedo(pygame.FINGERUP, 9, W - lateral, 349)
     if os.environ.get("KRAKEN"):
+        if q == 45 and not estado.get("arena"):
+            print("ERRO: o Kraken não apareceu na arena", flush=True); os._exit(1)
         if q == 200: foto("kraken" + os.environ["KRAKEN"])
         if q == 230:
             print("OK: tela arena do Kraken", flush=True)
