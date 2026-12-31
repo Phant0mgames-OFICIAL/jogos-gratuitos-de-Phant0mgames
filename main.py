@@ -588,6 +588,23 @@ def carregar_banco_artes_v7(tile_size, W, H):
         atk_ok = [q2[i] for i in idx_a if i < len(q2) and q2[i]]
         banco["ini"][iid] = {"est": est_ok, "walk": walk_ok or est_ok, "atk": atk_ok or walk_ok or est_ok}
 
+    # Cobrinhas da Medusa: cobra = frente e costas, cobra_2 = 4 passos vistos de cima
+    for chave_c, arq_c, n_c in [("est", "cobra.jpg", 2), ("walk", "cobra_2.jpg", 4)]:
+        folha_c = _carregar_img_limpa(arq_c, cortar_topo=False)
+        if folha_c is None: continue
+        larg_c = folha_c.get_width() // n_c
+        partes = []
+        for k_c in range(n_c):
+            parte = folha_c.subsurface(pygame.Rect(k_c * larg_c, 0, larg_c, folha_c.get_height())).copy()
+            partes.append(parte.subsurface(parte.get_bounding_rect(min_alpha=100)).copy())
+        lado_c = max(max(q.get_size()) for q in partes)  # quadrado, para não deformar
+        quadros_c = []
+        for q in partes:
+            base_c = pygame.Surface((lado_c, lado_c), pygame.SRCALPHA)
+            base_c.blit(q, q.get_rect(center=(lado_c // 2, lado_c // 2)))
+            quadros_c.append(pygame.transform.smoothscale(base_c, tam_i))
+        banco["ini"].setdefault("snake_boss", {"est": [], "walk": [], "atk": []})[chave_c] = quadros_c
+
     q_j25 = _extrair_quadros_sheet(_carregar_img_limpa("jorge_2.5.jpg"), 2, 1, tam_i)
     if any(q_j25): banco["ini"]["jorge_moeda"] = [x for x in q_j25 if x]
     q_fogo = _extrair_quadros_sheet(_carregar_img_limpa("marujo_fogo.jpg"), 1, 1, (int(tile_size * 1.1), int(tile_size * 0.9)))
@@ -1653,6 +1670,8 @@ def atualizar_inimigos_v7(inimigos, p_cx, p_cy, w_s, h_s, paredes, pedras, burac
             if ini["gosma_dist"] >= 0.5:
                 ini["gosma_dist"] = 0.0
                 gosmas.append({"x": ini["x"] + 0.5, "y": ini["y"] + 0.5, "tempo": 180, "aliada": False})
+        elif iid == "snake_boss":
+            mover_inimigo_inteligente(ini, p_cx, p_cy, v_passo, paredes, pedras, buracos, portas, w_s, h_s)
         elif iid == "jester":
             mover_inimigo_inteligente(ini, (w_s - p_cx), (h_s - p_cy), v_passo * 1.15, paredes, pedras, buracos, portas, w_s, h_s)
 
@@ -3373,7 +3392,13 @@ def main():
                 elif ini.get("andando") and walk_l: sp_i = walk_l[(ticks // 12) % len(walk_l)]
                 elif est_l: sp_i = est_l[0]
                 else: sp_i = sprites_ini.get(ini["id"], sprites_ini["whioky"])
-                if (px + TILE) < (ini["x"] + 0.5) * TILE and not ini.get("aliado"): sp_i = pygame.transform.flip(sp_i, True, False)
+                if ini["id"] == "snake_boss" and i_art:
+                    dx_c, dy_c = (px + TILE) - (ini["x"] + 0.5) * TILE, (py + TILE) - (ini["y"] + 0.5) * TILE
+                    if ini.get("andando") and walk_l:  # a cabeça aponta para o jogador
+                        sp_i = pygame.transform.rotate(walk_l[(ticks // 8) % len(walk_l)], math.degrees(math.atan2(dx_c, dy_c)))
+                    elif len(est_l) > 1:  # parada: de costas se o jogador estiver acima
+                        sp_i = est_l[1 if dy_c < 0 else 0]
+                elif (px + TILE) < (ini["x"] + 0.5) * TILE and not ini.get("aliado"): sp_i = pygame.transform.flip(sp_i, True, False)
                 if ini.get("aliado"):
                     sp_al = sp_i.copy(); sp_al.fill((175, 115, 255, 255), special_flags=pygame.BLEND_RGBA_MULT); sp_i = sp_al
                 tela.blit(sp_i, sp_i.get_rect(center=(ix + TILE // 2, iy + TILE // 2)))
